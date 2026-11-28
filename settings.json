@@ -1,0 +1,692 @@
+{
+  "schemaVersion": 2,
+  "meta": {
+    "name": "MCL Standard",
+    "configVersion": "2026.11.29-1",
+    "description": "Default MCL despatch forecast configuration, reproducing the original MCL FORECAST.html (inputs, factors, formulas, report wording)."
+  },
+  "preferences": {
+    "appTitle": "MCL Despatch Forecast",
+    "rounding": "truncate",
+    "decimals": 2,
+    "dateFormat": "DD.MM.YYYY",
+    "historySize": 14,
+    "showResultsOnForecast": true,
+    "headline": [
+      "offtake_total",
+      "power_despatch"
+    ]
+  },
+  "units": {
+    "dimensions": [
+      {
+        "id": "mass",
+        "label": "Mass",
+        "baseUnit": "T"
+      },
+      {
+        "id": "rake",
+        "label": "Rake count",
+        "baseUnit": "Rake"
+      }
+    ],
+    "units": [
+      {
+        "symbol": "T",
+        "label": "Tonnes",
+        "dimension": "mass",
+        "factor": 1
+      },
+      {
+        "symbol": "KT",
+        "label": "Thousand Tonnes",
+        "dimension": "mass",
+        "factor": 1000
+      },
+      {
+        "symbol": "LT",
+        "label": "Lakh Tonnes",
+        "dimension": "mass",
+        "factor": 100000
+      },
+      {
+        "symbol": "MT",
+        "label": "Million Tonnes",
+        "dimension": "mass",
+        "factor": 1000000
+      },
+      {
+        "symbol": "Rake",
+        "label": "Rakes",
+        "dimension": "rake",
+        "factor": 1
+      }
+    ]
+  },
+  "compartments": [
+    {
+      "id": "cmp_ir",
+      "name": "IR Rakes",
+      "description": "Indian Railways rakes",
+      "parentId": null,
+      "order": 1,
+      "enabled": true,
+      "collapsed": false
+    },
+    {
+      "id": "cmp_mgr",
+      "name": "MGR Rakes",
+      "description": "Merry-go-round rakes",
+      "parentId": null,
+      "order": 2,
+      "enabled": true,
+      "collapsed": false
+    },
+    {
+      "id": "cmp_road",
+      "name": "Road Despatch",
+      "description": "",
+      "parentId": null,
+      "order": 3,
+      "enabled": true,
+      "collapsed": false
+    }
+  ],
+  "fields": [
+    {
+      "id": "fld_ir_talcher",
+      "compartmentId": "cmp_ir",
+      "label": "Talcher Rakes",
+      "key": "ir_talcher",
+      "description": "",
+      "type": "number",
+      "unit": "Rake",
+      "defaultValue": "",
+      "emptyValue": 0,
+      "min": 0,
+      "max": null,
+      "integer": true,
+      "decimals": 0,
+      "required": false,
+      "order": 1,
+      "enabled": true,
+      "aliases": []
+    },
+    {
+      "id": "fld_ir_ib",
+      "compartmentId": "cmp_ir",
+      "label": "IB Rakes",
+      "key": "ir_ib",
+      "description": "",
+      "type": "number",
+      "unit": "Rake",
+      "defaultValue": "",
+      "emptyValue": 0,
+      "min": 0,
+      "max": null,
+      "integer": true,
+      "decimals": 0,
+      "required": false,
+      "order": 2,
+      "enabled": true,
+      "aliases": []
+    },
+    {
+      "id": "fld_ir_non_power",
+      "compartmentId": "cmp_ir",
+      "label": "Non-Power Rakes",
+      "key": "ir_non_power",
+      "description": "Part of Talcher + IB rakes; excluded from power despatch.",
+      "type": "number",
+      "unit": "Rake",
+      "defaultValue": "",
+      "emptyValue": 0,
+      "min": 0,
+      "max": null,
+      "integer": true,
+      "decimals": 0,
+      "required": false,
+      "order": 3,
+      "enabled": true,
+      "aliases": []
+    },
+    {
+      "id": "fld_mgr_kaniha",
+      "compartmentId": "cmp_mgr",
+      "label": "Kaniha",
+      "key": "mgr_kaniha",
+      "description": "",
+      "type": "number",
+      "unit": "Rake",
+      "defaultValue": "",
+      "emptyValue": 0,
+      "min": 0,
+      "max": null,
+      "integer": true,
+      "decimals": 0,
+      "required": false,
+      "order": 1,
+      "enabled": true,
+      "aliases": []
+    },
+    {
+      "id": "fld_mgr_bharatpur",
+      "compartmentId": "cmp_mgr",
+      "label": "Bharatpur",
+      "key": "mgr_bharatpur",
+      "description": "Non-power; uses the Bharatpur factor.",
+      "type": "number",
+      "unit": "Rake",
+      "defaultValue": "",
+      "emptyValue": 0,
+      "min": 0,
+      "max": null,
+      "integer": true,
+      "decimals": 0,
+      "required": false,
+      "order": 2,
+      "enabled": true,
+      "aliases": []
+    },
+    {
+      "id": "fld_mgr_charla",
+      "compartmentId": "cmp_mgr",
+      "label": "Charla",
+      "key": "mgr_charla",
+      "description": "",
+      "type": "number",
+      "unit": "Rake",
+      "defaultValue": "",
+      "emptyValue": 0,
+      "min": 0,
+      "max": null,
+      "integer": true,
+      "decimals": 0,
+      "required": false,
+      "order": 3,
+      "enabled": true,
+      "aliases": []
+    },
+    {
+      "id": "fld_road_qty",
+      "compartmentId": "cmp_road",
+      "label": "Road Qty",
+      "key": "road_qty",
+      "description": "Total road despatch.",
+      "type": "number",
+      "unit": "LT",
+      "defaultValue": "",
+      "emptyValue": 0,
+      "min": 0,
+      "max": null,
+      "integer": false,
+      "decimals": 2,
+      "required": false,
+      "order": 1,
+      "enabled": true,
+      "aliases": []
+    },
+    {
+      "id": "fld_road_power_qty",
+      "compartmentId": "cmp_road",
+      "label": "Road Power Qty",
+      "key": "road_power_qty",
+      "description": "Road despatch to the power sector.",
+      "type": "number",
+      "unit": "LT",
+      "defaultValue": "",
+      "emptyValue": 0,
+      "min": 0,
+      "max": null,
+      "integer": false,
+      "decimals": 2,
+      "required": false,
+      "order": 2,
+      "enabled": true,
+      "aliases": []
+    }
+  ],
+  "constants": [
+    {
+      "id": "const_ir_factor",
+      "key": "ir_factor",
+      "label": "IR Factor",
+      "value": 0.0375,
+      "unit": "LT/Rake",
+      "description": "Lakh tonnes per IR rake.",
+      "order": 1,
+      "aliases": []
+    },
+    {
+      "id": "const_mgr_kc_factor",
+      "key": "mgr_kc_factor",
+      "label": "Kaniha/Charla Factor",
+      "value": 0.023,
+      "unit": "LT/Rake",
+      "description": "Lakh tonnes per Kaniha or Charla MGR rake.",
+      "order": 2,
+      "aliases": []
+    },
+    {
+      "id": "const_mgr_b_factor",
+      "key": "mgr_b_factor",
+      "label": "Bharatpur Factor",
+      "value": 0.016,
+      "unit": "LT/Rake",
+      "description": "Lakh tonnes per Bharatpur MGR rake.",
+      "order": 3,
+      "aliases": []
+    }
+  ],
+  "calculations": [
+    {
+      "id": "calc_ir_total_rakes",
+      "key": "ir_total_rakes",
+      "label": "IR Total Rakes",
+      "description": "Talcher + IB (includes non-power rakes).",
+      "formula": "ir_talcher + ir_ib",
+      "unit": "Rake",
+      "decimals": 0,
+      "rounding": null,
+      "roundForDependents": false,
+      "showInSummary": true,
+      "enabled": true,
+      "order": 1,
+      "aliases": []
+    },
+    {
+      "id": "calc_ir_power_rakes",
+      "key": "ir_power_rakes",
+      "label": "IR Power Rakes",
+      "description": "Talcher + IB minus non-power rakes.",
+      "formula": "ir_talcher + ir_ib - ir_non_power",
+      "unit": "Rake",
+      "decimals": 0,
+      "rounding": null,
+      "roundForDependents": false,
+      "showInSummary": true,
+      "enabled": true,
+      "order": 2,
+      "aliases": []
+    },
+    {
+      "id": "calc_ir_total_lt",
+      "key": "ir_total_lt",
+      "label": "IR Despatch",
+      "description": "",
+      "formula": "ir_total_rakes * ir_factor",
+      "unit": "LT",
+      "decimals": null,
+      "rounding": null,
+      "roundForDependents": false,
+      "showInSummary": true,
+      "enabled": true,
+      "order": 3,
+      "aliases": []
+    },
+    {
+      "id": "calc_mgr_total_rakes",
+      "key": "mgr_total_rakes",
+      "label": "MGR Total Rakes",
+      "description": "Kaniha + Bharatpur + Charla.",
+      "formula": "mgr_kaniha + mgr_bharatpur + mgr_charla",
+      "unit": "Rake",
+      "decimals": 0,
+      "rounding": null,
+      "roundForDependents": false,
+      "showInSummary": true,
+      "enabled": true,
+      "order": 4,
+      "aliases": []
+    },
+    {
+      "id": "calc_mgr_power_rakes",
+      "key": "mgr_power_rakes",
+      "label": "MGR Power Rakes",
+      "description": "Kaniha + Charla (Bharatpur is non-power).",
+      "formula": "mgr_kaniha + mgr_charla",
+      "unit": "Rake",
+      "decimals": 0,
+      "rounding": null,
+      "roundForDependents": false,
+      "showInSummary": true,
+      "enabled": true,
+      "order": 5,
+      "aliases": []
+    },
+    {
+      "id": "calc_mgr_total_lt",
+      "key": "mgr_total_lt",
+      "label": "MGR Despatch",
+      "description": "",
+      "formula": "(mgr_kaniha * mgr_kc_factor) + (mgr_charla * mgr_kc_factor) + (mgr_bharatpur * mgr_b_factor)",
+      "unit": "LT",
+      "decimals": null,
+      "rounding": null,
+      "roundForDependents": false,
+      "showInSummary": true,
+      "enabled": true,
+      "order": 6,
+      "aliases": []
+    },
+    {
+      "id": "calc_offtake_total",
+      "key": "offtake_total",
+      "label": "Offtake Total",
+      "description": "IR + MGR + Road.",
+      "formula": "ir_total_lt + mgr_total_lt + road_qty",
+      "unit": "LT",
+      "decimals": null,
+      "rounding": null,
+      "roundForDependents": false,
+      "showInSummary": true,
+      "enabled": true,
+      "order": 7,
+      "aliases": []
+    },
+    {
+      "id": "calc_power_despatch",
+      "key": "power_despatch",
+      "label": "Power Despatch",
+      "description": "IR power + MGR power + Road power.",
+      "formula": "(ir_power_rakes * ir_factor) + (mgr_power_rakes * mgr_kc_factor) + road_power_qty",
+      "unit": "LT",
+      "decimals": null,
+      "rounding": null,
+      "roundForDependents": false,
+      "showInSummary": true,
+      "enabled": true,
+      "order": 8,
+      "aliases": []
+    }
+  ],
+  "checks": [
+    {
+      "id": "chk_ir_non_power",
+      "label": "Non-power within IR total",
+      "condition": "ir_non_power <= ir_total_rakes",
+      "message": "Non-Power Rakes are more than IR Total Rakes (Talcher + IB).",
+      "level": "warning",
+      "enabled": true
+    },
+    {
+      "id": "chk_road_power",
+      "label": "Road power within road total",
+      "condition": "road_power_qty <= road_qty",
+      "message": "Road Power Qty is more than Road Qty.",
+      "level": "warning",
+      "enabled": true
+    }
+  ],
+  "collections": [
+    {
+      "id": "col_mgr",
+      "key": "mgr_remarks",
+      "label": "MGR",
+      "description": "",
+      "order": 1,
+      "enabled": true,
+      "syncToSheets": true,
+      "aliases": [],
+      "format": {
+        "prefix": "- ",
+        "capitalize": true,
+        "ensurePeriod": true
+      },
+      "defaultLines": []
+    },
+    {
+      "id": "col_rail",
+      "key": "rail_remarks",
+      "label": "Rail",
+      "description": "",
+      "order": 2,
+      "enabled": true,
+      "syncToSheets": true,
+      "aliases": [],
+      "format": {
+        "prefix": "- ",
+        "capitalize": true,
+        "ensurePeriod": true
+      },
+      "defaultLines": [
+        {
+          "id": "dl_rail_indent",
+          "text": "Sufficient indent are placed in both IB and Talcher Field.",
+          "enabled": true
+        }
+      ]
+    },
+    {
+      "id": "col_road",
+      "key": "road_remarks",
+      "label": "Road",
+      "description": "",
+      "order": 3,
+      "enabled": true,
+      "syncToSheets": true,
+      "aliases": [],
+      "format": {
+        "prefix": "- ",
+        "capitalize": true,
+        "ensurePeriod": true
+      },
+      "defaultLines": []
+    },
+    {
+      "id": "col_talcher_cf",
+      "key": "talcher_cf_remarks",
+      "label": "Talcher CF",
+      "description": "Text after \"Talcher CF:\" in the report.",
+      "order": 4,
+      "enabled": true,
+      "syncToSheets": true,
+      "aliases": [],
+      "format": {
+        "prefix": "",
+        "capitalize": true,
+        "ensurePeriod": true
+      },
+      "defaultLines": [
+        {
+          "id": "dl_talcher_cf",
+          "text": "Less Rakes Supply from Rlys.",
+          "enabled": true
+        }
+      ]
+    },
+    {
+      "id": "col_ib_cf",
+      "key": "ib_cf_remarks",
+      "label": "IB CF",
+      "description": "Text after \"IB CF:\" in the report.",
+      "order": 5,
+      "enabled": true,
+      "syncToSheets": true,
+      "aliases": [],
+      "format": {
+        "prefix": "",
+        "capitalize": true,
+        "ensurePeriod": true
+      },
+      "defaultLines": [
+        {
+          "id": "dl_ib_cf",
+          "text": "Less Rakes Supply from Rlys.",
+          "enabled": true
+        }
+      ]
+    }
+  ],
+  "adhocSections": {
+    "enabled": true,
+    "key": "extra_remarks",
+    "label": "Additional sections",
+    "headingFormat": "*{heading}*",
+    "syncToSheets": true,
+    "format": {
+      "prefix": "- ",
+      "capitalize": true,
+      "ensurePeriod": true
+    }
+  },
+  "report": {
+    "activeTemplateId": "tpl_standard",
+    "templates": [
+      {
+        "id": "tpl_standard",
+        "name": "Standard MCL",
+        "text": "*Sir, DESPATCH FORECAST OF MCL FOR DATED {{report_date}}*\n\nIR RAKES  -  {{ir_total_rakes}} / {{ir_total_lt | unit}}\nIR RAKES (Power) - {{ir_power_rakes}}\nMGR RAKES  -  {{mgr_total_rakes}} / {{mgr_total_lt | unit}}\nMGR RAKES (Power) - {{mgr_power_rakes}}\nROAD DESPATCH  - {{road_qty | unit}}\nOFFTAKE TOTAL - {{offtake_total | unit}}\nPOWER DESPATCH - {{power_despatch | unit}}\nIB - {{ir_ib}}  TALCHER - {{ir_talcher}}\n\n*Remarks:*\n*MGR*\n{{mgr_remarks}}\n*Rail*\n{{rail_remarks}}\n*Road*\n{{road_remarks}}\n{{if extra_remarks}}\n{{extra_remarks}}\n{{end}}\n*Talcher CF:* {{talcher_cf_remarks}}\n*IB CF:* {{ib_cf_remarks}}\nRegards."
+      }
+    ]
+  },
+  "sheets": {
+    "enabled": false,
+    "endpoint": "",
+    "spreadsheetUrl": "",
+    "writeSnapshotValues": true,
+    "tabs": {
+      "snapshots": "Snapshots",
+      "lines": "ReportLines",
+      "values": "SnapshotValues"
+    },
+    "cellMappings": [
+      {
+        "id": "map_report_date",
+        "key": "report_date",
+        "tab": "Latest",
+        "cell": "B1",
+        "enabled": true,
+        "valueMode": "display"
+      },
+      {
+        "id": "map_ir_talcher",
+        "key": "ir_talcher",
+        "tab": "Latest",
+        "cell": "B2",
+        "enabled": true,
+        "valueMode": "display"
+      },
+      {
+        "id": "map_ir_ib",
+        "key": "ir_ib",
+        "tab": "Latest",
+        "cell": "B3",
+        "enabled": true,
+        "valueMode": "display"
+      },
+      {
+        "id": "map_ir_non_power",
+        "key": "ir_non_power",
+        "tab": "Latest",
+        "cell": "B4",
+        "enabled": true,
+        "valueMode": "display"
+      },
+      {
+        "id": "map_ir_total_rakes",
+        "key": "ir_total_rakes",
+        "tab": "Latest",
+        "cell": "B5",
+        "enabled": true,
+        "valueMode": "display"
+      },
+      {
+        "id": "map_ir_power_rakes",
+        "key": "ir_power_rakes",
+        "tab": "Latest",
+        "cell": "B6",
+        "enabled": true,
+        "valueMode": "display"
+      },
+      {
+        "id": "map_ir_total_lt",
+        "key": "ir_total_lt",
+        "tab": "Latest",
+        "cell": "B7",
+        "enabled": true,
+        "valueMode": "display"
+      },
+      {
+        "id": "map_mgr_kaniha",
+        "key": "mgr_kaniha",
+        "tab": "Latest",
+        "cell": "B8",
+        "enabled": true,
+        "valueMode": "display"
+      },
+      {
+        "id": "map_mgr_bharatpur",
+        "key": "mgr_bharatpur",
+        "tab": "Latest",
+        "cell": "B9",
+        "enabled": true,
+        "valueMode": "display"
+      },
+      {
+        "id": "map_mgr_charla",
+        "key": "mgr_charla",
+        "tab": "Latest",
+        "cell": "B10",
+        "enabled": true,
+        "valueMode": "display"
+      },
+      {
+        "id": "map_mgr_total_rakes",
+        "key": "mgr_total_rakes",
+        "tab": "Latest",
+        "cell": "B11",
+        "enabled": true,
+        "valueMode": "display"
+      },
+      {
+        "id": "map_mgr_power_rakes",
+        "key": "mgr_power_rakes",
+        "tab": "Latest",
+        "cell": "B12",
+        "enabled": true,
+        "valueMode": "display"
+      },
+      {
+        "id": "map_mgr_total_lt",
+        "key": "mgr_total_lt",
+        "tab": "Latest",
+        "cell": "B13",
+        "enabled": true,
+        "valueMode": "display"
+      },
+      {
+        "id": "map_road_qty",
+        "key": "road_qty",
+        "tab": "Latest",
+        "cell": "B14",
+        "enabled": true,
+        "valueMode": "display"
+      },
+      {
+        "id": "map_road_power_qty",
+        "key": "road_power_qty",
+        "tab": "Latest",
+        "cell": "B15",
+        "enabled": true,
+        "valueMode": "display"
+      },
+      {
+        "id": "map_offtake_total",
+        "key": "offtake_total",
+        "tab": "Latest",
+        "cell": "B16",
+        "enabled": true,
+        "valueMode": "display"
+      },
+      {
+        "id": "map_power_despatch",
+        "key": "power_despatch",
+        "tab": "Latest",
+        "cell": "B17",
+        "enabled": true,
+        "valueMode": "display"
+      }
+    ]
+  }
+}
