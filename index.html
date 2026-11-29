@@ -1213,7 +1213,7 @@ function compileConfig(cfg) {
     if (!v) err('sheets', m.id, `Mapping ${m.tab}!${m.cell}: unknown variable "${m.key}".`);
     else if (m.valueMode === 'count' && v.kind !== 'tag' && v.kind !== 'collection') err('sheets', m.id, `Mapping ${m.tab}!${m.cell}: “number of lines” only applies to remark sections and tags.`);
     if (!TAB_RE.test(m.tab || '')) err('sheets', m.id, `Mapping for ${m.key}: tab name "${m.tab || ''}" is not valid.`);
-    else if (!tabList.includes(m.tab)) err('sheets', m.id, `Mapping ${m.tab}!${m.cell}: “${m.tab}” is not in your list of tabs (Settings › Sheets › Tabs).`);
+    else if (!tabList.includes(m.tab)) err('sheets', m.id, `Mapping ${m.tab}!${m.cell}: “${m.tab}” is not in your list of tabs (Settings › Sheets › Setup).`);
     if (!CELL_RE.test(m.cell || '') || Util.colToNum(CELL_RE.exec(m.cell)[1]) > 18278) err('sheets', m.id, `Mapping for ${m.key}: "${m.cell || ''}" is not a single cell like B2.`);
     const ck = (m.tab || '') + '!' + (m.cell || '');
     if (cells.has(ck)) err('sheets', m.id, `Cell ${ck} is mapped twice.`);
@@ -2133,7 +2133,7 @@ function updateChrome() {
 }
 const Views = {};
 /* ---------- Build number: goes up by one with every build sent out (build.sh stamps it) ---------- */
-const BUILD_NO = '2';
+const BUILD_NO = '3';
 function buildFooter() { return h('footer', { class: 'buildfoot', id: 'buildInfo' }, 'Build ' + BUILD_NO); }
 function renderToday() {
   S.live = [];
@@ -2976,7 +2976,7 @@ function saveRow(s) {
 async function saveToSheets() {
   if (S.syncing) return;
   const sh = S.config.sheets;
-  if (!sh.enabled || !Sync.endpoint()) return alertDialog('Google Sheets is not set up', 'Add the Apps Script Web App URL in Settings › Sheets › Connection.');
+  if (!sh.enabled || !Sync.endpoint()) return alertDialog('Google Sheets is not set up', 'Add the Apps Script Web App URL in Settings › Sheets › Setup.');
   if (!sh.cellMappings.some(m => m.enabled !== false)) return alertDialog('Nothing to save', 'Choose which values go to which tab and cell in Settings › Sheets › Cell mappings.');
   if (navigator.onLine === false) return alertDialog('You are offline', 'Nothing was sent. Connect to the internet and try again — your draft is safe on this device.');
   if (!(await checkErrorsBefore('Save'))) return;
@@ -3046,10 +3046,10 @@ const AREAS = [['inputs', 'Inputs'], ['calcs', 'Calculations'], ['report', 'Repo
 const SUBTABS = {
   calcs: [['formulas', 'Formulas'], ['textvars', 'Custom variables'], ['factors', 'Factors'], ['warnings', 'Warnings'], ['units', 'Units'], ['registry', 'All values']],
   report: [['layouts', 'Layout'], ['remarks', 'Remark sections'], ['tags', 'Tags']],
-  sheets: [['connection', 'Connection'], ['tabs', 'Tabs'], ['mappings', 'Cell mappings']],
+  sheets: [['setup', 'Setup'], ['mappings', 'Cell mappings']],
   general: [['display', 'Display'], ['setups', 'Setups'], ['history', 'History'], ['backup', 'Backup'], ['about', 'About']]
 };
-const AREA_PAGE = { compartments: 'inputs', fields: 'inputs', constants: 'calcs:factors', calculations: 'calcs:formulas', checks: 'calcs:warnings', units: 'calcs:units', collections: 'report:remarks', report: 'report:layouts', sheets: 'sheets:connection', preferences: 'general:display', tags: 'report:tags', textVars: 'calcs:textvars' };
+const AREA_PAGE = { compartments: 'inputs', fields: 'inputs', constants: 'calcs:factors', calculations: 'calcs:formulas', checks: 'calcs:warnings', units: 'calcs:units', collections: 'report:remarks', report: 'report:layouts', sheets: 'sheets:setup', preferences: 'general:display', tags: 'report:tags', textVars: 'calcs:textvars' };
 const pageTitle = id => (AREAS.find(a => a[0] === String(id).split(':')[0]) || [])[1] || 'Settings';
 function refreshAll() { if (S.settingsApi) S.settingsApi.refresh(); if (S.setupsApi) S.setupsApi.refresh(); renderToday(); }
 
@@ -3810,47 +3810,55 @@ function templateTokenDialog(v) {
 }
 
 /* ---------- Google Sheets ---------- */
-SettingsPages['sheets:connection'] = () => {
+SettingsPages['sheets:setup'] = () => {
   const out = h('div');
-  return h('div', null, intro('“Save to Google Sheets” (under the report) writes the values you chose into their cells — see Tabs and Cell mappings. Saving again overwrites the same cells.'),
-    inlineForm({ note: 'Google Sheets connection', get: cfg => cfg.sheets, set: (cfg, v) => { cfg.sheets = v; },
+  return h('div', null, intro('“Save to Google Sheets” (under the report) writes the values you chose in Cell mappings into these tabs. Saving again overwrites the same cells.'),
+    inlineForm({ note: 'Google Sheets setup', get: cfg => cfg.sheets, set: (cfg, v) => { cfg.sheets = v; },
       prepare: o => { o.accessKey = S.device.accessKey || ''; }, finish: o => { S.device.accessKey = String(o.accessKey || '').trim(); saveDevice(); delete o.accessKey; },
       build: o => [F_check(o, 'enabled', 'Save to Google Sheets'),
         F_text(o, 'endpoint', 'Apps Script Web App URL', { mono: true, placeholder: 'https://script.google.com/macros/s/…/exec', help: 'Apps Script › Deploy › Manage deployments › Web app URL.' }),
-        F_text(o, 'accessKey', 'Access key (this phone only)', { mono: true, help: 'Only if ACCESS_KEY is set in the script. Kept in this browser only, never in settings.json.' }),
-        h('button', { type: 'button', class: 'btn', onclick: () => testConnection(String(o.endpoint || '').trim(), String(o.accessKey || '').trim(), out) }, 'Test connection'), out,
-        moreOptions(F_text(o, 'spreadsheetUrl', 'Spreadsheet link (for the “Open” button)', { mono: true }))] }));
+        F_text(o, 'spreadsheetUrl', 'Google Sheet link', { mono: true, placeholder: 'https://docs.google.com/spreadsheets/d/…', help: 'Opens the sheet from the “Open” button under the report.' }),
+        tabsEditor(o),
+        h('button', { type: 'button', class: 'btn', style: { marginTop: '8px' }, onclick: () => testConnection(String(o.endpoint || '').trim(), String(o.accessKey || '').trim(), out, o.tabs) }, 'Test connection'), out,
+        moreOptions(F_text(o, 'accessKey', 'Access key (this phone only)', { mono: true, help: 'Only if ACCESS_KEY is set in the script. Kept in this browser only, never in settings.json.' }))] }));
 };
-SettingsPages['sheets:tabs'] = () => {
-  const sh = S.working.sheets, count = t => sh.cellMappings.filter(m => m.tab === t).length;
-  return h('div', null, intro('The tabs of your Google Sheet that values are written to. Use the same names as in the sheet; a tab that does not exist yet is created on the first save.'),
-    card(sh.tabs.length ? h('div', { class: 'list', id: 'tabList' }, sh.tabs.map((t, i) => row({ title: t, badges: errBadgeTab(t), sub: `${count(t)} cell${count(t) === 1 ? '' : 's'} mapped`, onOpen: () => goPage('sheets:mappings'),
-      menu: () => [{ label: 'Rename…', run: () => renameTab(t) }, { label: 'Move up', hidden: i === 0, run: () => moveTab(i, -1) }, { label: 'Move down', hidden: i === sh.tabs.length - 1, run: () => moveTab(i, 1) }, { label: 'Delete', danger: true, run: () => deleteTab(t) }] }))) : h('div', { class: 'emptynote' }, 'No tabs yet.'),
-      addBtn('+ Add tab', async () => { const n = await askTabName('Add a tab', ''); if (n) { S.working.sheets.tabs.push(n); commitWorking(`Added tab “${n}”`); } })));
-};
-const errBadgeTab = () => null;
+/** The tab names, edited inside the Setup form (saved with its Save button). Renaming moves the tab’s cell mappings. */
+function tabsEditor(o) {
+  const box = h('div', { class: 'field' });
+  const changed = () => { draw(); box.dispatchEvent(new Event('change', { bubbles: true })); };
+  const ask = async (title, current) => {
+    const others = o.tabs.filter(t => t !== current);
+    const n = await promptDialog(title, 'Tab name', current, { placeholder: 'e.g. Latest', okLabel: current ? 'Rename' : 'Add', hint: 'As it appears on the tab at the bottom of your Google Sheet.',
+      validate: v => (!v ? 'Enter a name' : !Engine.TAB_RE.test(v) ? 'Tab names cannot contain [ ] * ? / \\ :' : others.includes(v) ? 'That tab is already in the list' : null) });
+    return n == null || n === current ? null : n;
+  };
+  const count = t => o.cellMappings.filter(m => m.tab === t).length;
+  function draw() {
+    put(box, h('label', null, 'Tab names'),
+      o.tabs.length ? h('div', { class: 'list', id: 'tabList' }, o.tabs.map((t, i) => h('div', { class: 'item' },
+        h('div', { class: 'main' }, h('b', null, t), h('span', { class: 'sub' }, `${count(t)} cell${count(t) === 1 ? '' : 's'} mapped`)),
+        h('div', { class: 'tools' }, dotsBtn('Options for tab ' + t, async () => {
+          const v = await actionSheet(t, [{ label: 'Rename…', value: 'rename' }, { label: 'Move up', value: 'up', hidden: i === 0 }, { label: 'Move down', value: 'down', hidden: i === o.tabs.length - 1 }, { label: 'Delete', value: 'del', danger: true }]);
+          if (v === 'rename') { const n = await ask('Rename tab', t); if (!n) return; o.tabs[i] = n; o.cellMappings.forEach(m => { if (m.tab === t) m.tab = n; }); }
+          else if (v === 'up' || v === 'down') { const j = v === 'up' ? i - 1 : i + 1; [o.tabs[i], o.tabs[j]] = [o.tabs[j], o.tabs[i]]; }
+          else if (v === 'del') {
+            const used = count(t);
+            if (!(await confirmDialog(`Delete tab “${t}”?`, (used ? `Its ${used} cell mapping${used === 1 ? ' is' : 's are'} deleted too. ` : '') + 'Nothing is removed from the Google Sheet itself.', 'Delete', true))) return;
+            o.tabs.splice(i, 1); o.cellMappings = o.cellMappings.filter(m => m.tab !== t);
+          } else return;
+          changed();
+        }))))) : h('div', { class: 'emptynote' }, 'No tabs yet.'),
+      h('button', { type: 'button', class: 'btn sm', id: 'addTabBtn', style: { marginTop: '6px' }, onclick: async () => { const n = await ask('Add a tab', ''); if (n) { o.tabs.push(n); changed(); } } }, icon('plus'), 'Add tab'),
+      h('div', { class: 'hint' }, 'One or more tabs of your Google Sheet. A tab that does not exist yet is created on the first save.'));
+  }
+  draw();
+  return box;
+}
 async function askTabName(title, current) {
   const others = S.working.sheets.tabs.filter(t => t !== current);
   const n = await promptDialog(title, 'Tab name', current, { placeholder: 'e.g. Latest', okLabel: current ? 'Rename' : 'Add', hint: 'As it appears on the tab at the bottom of your Google Sheet.',
     validate: v => (!v ? 'Enter a name' : !Engine.TAB_RE.test(v) ? 'Tab names cannot contain [ ] * ? / \\ :' : others.includes(v) ? 'That tab is already in the list' : null) });
   return n == null || n === current ? null : n;
-}
-async function renameTab(t) {
-  const n = await askTabName('Rename tab', t);
-  if (!n) return;
-  const sh = S.working.sheets;
-  sh.tabs = sh.tabs.map(x => (x === t ? n : x));
-  sh.cellMappings.forEach(m => { if (m.tab === t) m.tab = n; });
-  commitWorking(`Renamed tab “${t}” to “${n}”`);
-}
-function moveTab(i, d) { const l = S.working.sheets.tabs; [l[i], l[i + d]] = [l[i + d], l[i]]; commitWorking('Reordered tabs', { quiet: true }); }
-async function deleteTab(t) {
-  const sh = S.working.sheets, used = sh.cellMappings.filter(m => m.tab === t);
-  const msg = used.length ? `Its ${used.length} cell mapping${used.length === 1 ? ' is' : 's are'} deleted too. Nothing is removed from the Google Sheet itself.` : 'Nothing is removed from the Google Sheet itself.';
-  if (!(await confirmDialog(`Delete tab “${t}”?`, msg, 'Delete', true))) return;
-  sh.tabs = sh.tabs.filter(x => x !== t);
-  sh.cellMappings = sh.cellMappings.filter(m => m.tab !== t);
-  commitWorking(`Deleted tab “${t}”`);
 }
 SettingsPages['sheets:mappings'] = () => {
   const sh = S.working.sheets;
@@ -3864,7 +3872,7 @@ SettingsPages['sheets:mappings'] = () => {
           menu: () => [{ label: 'Delete', danger: true, run: () => deleteWithCheck({ getList: cfg => cfg.sheets.cellMappings, item: m, what: `mapping ${m.tab}!${m.cell}` }) }] }))) : h('div', { class: 'emptynote' }, 'Nothing mapped to this tab yet.'),
           addBtn('+ Add a cell to ' + t, () => editMapping(null, t))));
     }),
-    sh.tabs.length ? null : card(h('div', { class: 'emptynote' }, 'Add a tab first (Sheets › Tabs).')));
+    sh.tabs.length ? null : card(h('div', { class: 'emptynote' }, 'Add a tab first in Sheets › Setup.')));
 };
 /** A settings form shown directly in a tab, with its own Save. */
 function inlineForm(o) {
@@ -3884,7 +3892,7 @@ function inlineForm(o) {
   form.addEventListener('input', mark); form.addEventListener('change', mark);
   return form;
 }
-/** The tab of a cell mapping: one of the tabs listed in Sheets › Tabs, or a new one added on the spot. */
+/** The tab of a cell mapping: one of the tabs listed in Sheets › Setup, or a new one added on the spot. */
 function tabSelect(o) {
   const box = h('div', { class: 'field' });
   const draw = () => {
@@ -3925,7 +3933,7 @@ function editMapping(item, tab) {
     },
     onDelete: item ? () => deleteWithCheck({ getList: cfg => cfg.sheets.cellMappings, item, what: `mapping ${item.tab}!${item.cell}` }) : null });
 }
-async function testConnection(endpoint, key, out) {
+async function testConnection(endpoint, key, out, tabList) {
   const set = (cls, msg) => { out.className = 'status ' + cls; out.textContent = msg; };
   if (!/^https:\/\//.test(endpoint)) return set('err', 'Enter the Web App URL first.');
   set('', 'Testing…');
@@ -3933,7 +3941,7 @@ async function testConnection(endpoint, key, out) {
   try {
     const res = await Sync.post({ app: 'mcl-forecast', protocol: 2, action: 'ping', accessKey: key || undefined }, 20000);
     if (res.state === 'confirmed') {
-      const r = res.reply, have = new Set(_U.arr(r.tabs)), missing = S.working.sheets.tabs.filter(t => !have.has(t));
+      const r = res.reply, have = new Set(_U.arr(r.tabs)), missing = _U.arr(tabList || S.working.sheets.tabs).filter(t => !have.has(t));
       const old = !/^[2-9]\./.test(String(r.version || ''));
       return set(old ? 'warn' : 'ok', `Connected to “${r.spreadsheet}” (script v${r.version}). ${r.keyRequired ? 'Access key accepted.' : 'No access key required.'}`
         + (missing.length ? ` Not in the sheet yet (created on the first save): ${missing.join(', ')}.` : ' All your tabs are there.')
