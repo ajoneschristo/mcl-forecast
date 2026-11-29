@@ -98,7 +98,7 @@ body.editing header.app{background:var(--header-edit)}
 .actionbar .ib svg{width:22px;height:22px}
 .warnmark{position:absolute;top:6px;right:6px;width:9px;height:9px;border-radius:50%;background:#f59e0b;border:2px solid var(--card)}
 body.kb .actionbar,body.editing .actionbar{display:none}
-body.kb{padding-bottom:24px}
+body.kb{padding-bottom:calc(var(--kbd, 0px) + 24px)} body.kb .sheet-b{padding-bottom:calc(var(--kbd, 0px) + 12px)}
 
 main{max-width:1200px;margin:0 auto;padding:12px}
 .split{display:grid;grid-template-columns:minmax(0,1fr);gap:0 14px}
@@ -2337,6 +2337,34 @@ function richEditor(opts) {
   return box;
 }
 
+/* ---------- Keep the field being typed in clear of the keyboard ---------- */
+const TYPING = 'input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]):not([type=button]):not([type=submit]),textarea';
+function keepFocusedVisible() {
+  const el = document.activeElement;
+  if (!el || !el.matches || !el.matches(TYPING) || !el.isConnected) return;
+  const vv = window.visualViewport;
+  const vTop = vv ? vv.offsetTop : 0, vBot = vTop + (vv ? vv.height : window.innerHeight);
+  const box = el.closest('.sheet-b');
+  let top = vTop, bot = vBot;
+  if (box) {
+    const r = box.getBoundingClientRect(); top = Math.max(top, r.top); bot = Math.min(bot, r.bottom);
+    const tw = box.querySelector('.tabwrap'); if (tw) top = Math.max(top, tw.getBoundingClientRect().bottom);
+  } else {
+    const hd = document.querySelector('header.app'); if (hd) top = Math.max(top, hd.getBoundingClientRect().bottom);
+    const bar = document.querySelector('.actionbar'); if (bar && getComputedStyle(bar).display !== 'none') bot = Math.min(bot, bar.getBoundingClientRect().top);
+  }
+  top += 8; bot -= 12;
+  const room = bot - top;
+  if (room < 60) return;
+  let t = el.closest('.field, .line'); // the whole field, label included, when it fits
+  if (!t || t.getBoundingClientRect().height > room * 0.6) t = el;
+  const r = t.getBoundingClientRect();
+  if (r.top >= top && r.bottom <= bot) return;
+  const delta = r.top - (r.height > room ? top : top + (room - r.height) * 0.3);
+  if (Math.abs(delta) < 4) return;
+  if (box) box.scrollTop += delta; else window.scrollBy(0, delta);
+}
+
 /* ---------- Config activation, drafts ---------- */
 function activateConfig(cfg) {
   S.config = cfg;
@@ -2383,13 +2411,19 @@ function renderShell() {
   const EDITABLE = 'input:not([type=checkbox]):not([type=radio]):not([type=file]),textarea,select';
   const vv = window.visualViewport;
   const kbCheck = () => {
-    const a = document.activeElement, focused = !!(a && a.matches && a.matches(EDITABLE));
+    const vv = window.visualViewport, a = document.activeElement, focused = !!(a && a.matches && a.matches(EDITABLE));
     const shrunk = vv ? window.innerHeight - vv.height > 140 : focused;
     document.body.classList.toggle('kb', focused && shrunk);
+    if (vv && focused && shrunk) document.documentElement.style.setProperty('--kbd', Math.round(window.innerHeight - vv.height) + 'px');
   };
-  document.addEventListener('focusin', () => setTimeout(kbCheck, 250));
+  /* A phone scrolls the next field only just into view, then the keyboard (and its autofill strip) finishes
+     opening and covers it. So look again while things settle, and when the visible area shrinks. */
+  let focusAt = 0, timers = [];
+  const settle = () => { timers.forEach(clearTimeout); timers = [60, 300, 650].map(ms => setTimeout(keepFocusedVisible, ms)); };
+  document.addEventListener('focusin', e => { setTimeout(kbCheck, 250); if (e.target.matches && e.target.matches(TYPING)) { focusAt = Date.now(); settle(); } });
   document.addEventListener('focusout', () => setTimeout(kbCheck, 80));
-  if (vv) vv.addEventListener('resize', kbCheck);
+  document.addEventListener('touchstart', () => { focusAt = 0; timers.forEach(clearTimeout); }, { passive: true }); // the user is scrolling: leave it to them
+  if (vv) vv.addEventListener('resize', () => { kbCheck(); if (Date.now() - focusAt < 2500) requestAnimationFrame(keepFocusedVisible); });
   window.addEventListener('beforeunload', e => { saveDraft.flush(); if (document.querySelector('.sheet-wrap[data-dirty="1"]')) { e.preventDefault(); e.returnValue = ''; } });
 }
 /** Header controls: Customize + Settings normally; Cancel + Done while customizing. */
@@ -2410,7 +2444,7 @@ function updateChrome() {
 }
 const Views = {};
 /* ---------- Build number: goes up by one with every build sent out (build.sh stamps it) ---------- */
-const BUILD_NO = '4';
+const BUILD_NO = '5';
 function buildFooter() { return h('footer', { class: 'buildfoot', id: 'buildInfo' }, 'Build ' + BUILD_NO); }
 function renderToday() {
   S.live = [];
