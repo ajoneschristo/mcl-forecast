@@ -248,6 +248,7 @@ button.linetags{background:none;border:0;padding:0 2px;cursor:pointer;text-align
 .setupnow{display:flex;flex-direction:column;gap:2px;margin-bottom:8px}
 .setupnow b{font-size:1.15rem}
 .helpgrid p{margin:6px 0}
+.buildfoot{margin:18px 0 4px;color:var(--muted);font-size:.78rem;text-align:center}
 .helpgrid .mono{background:var(--soft);border-radius:4px;padding:0 3px}
 .emptynote{color:var(--muted);font-size:.88rem;padding:6px 0 10px}
 .dots{flex:0 0 40px;width:40px;min-height:40px;border:0;background:transparent;border-radius:8px;font-size:1.3rem;line-height:1;color:var(--muted);cursor:pointer;padding:0}
@@ -375,7 +376,7 @@ details.more[open] > summary::before{content:"▾ "}
              7 Calculation · 8 Collections · 9 Templates · 10 Drafts ·
              11 Snapshot payloads · 12 Reference tools · 13 Field display
    ===================================================================== */
-const APP_VERSION = '2.2.0';
+const APP_VERSION = '2.2.1';
 const SCHEMA_VERSION = 2;
 const KEY_RE = /^[a-z][a-z0-9_]{0,47}$/;
 const TAB_RE = /^[^\[\]\*\?\/\\:]{1,100}$/;
@@ -2151,12 +2152,15 @@ function updateChrome() {
   if (typeof updateActionBar === 'function') updateActionBar();
 }
 const Views = {};
+/* ---------- Build number: goes up by one with every build sent out (build.sh stamps it) ---------- */
+const BUILD_NO = '1';
+function buildFooter() { return h('footer', { class: 'buildfoot', id: 'buildInfo' }, 'Build ' + BUILD_NO); }
 function renderToday() {
   S.live = [];
   let el;
   try { el = Views.today(); }
   catch (e) { console.error(e); el = h('div', { class: 'banner err' }, h('div', { class: 'bt' }, 'Something went wrong showing this screen: ' + e.message)); }
-  put($('#main'), el);
+  put($('#main'), el, buildFooter());
   runLive();
 }
 const renderTab = renderToday;
@@ -3944,7 +3948,7 @@ SettingsPages['general:backup'] = () => {
 };
 SettingsPages['general:about'] = () => {
   const m = S.config.meta;
-  return h('div', null, card(h('table', { class: 'tbl' }, [['App version', APP_VERSION], ['Settings', `${m.name} ${m.configVersion || ''}`], ['Settings source', Store.get(K.config, null) ? `Saved on this phone${m.basedOn ? ' (based on ' + m.basedOn + ')' : ''}` : 'settings.json from the server'],
+  return h('div', null, card(h('table', { class: 'tbl' }, [['App version', APP_VERSION], ['Build', BUILD_NO], ['Settings', `${m.name} ${m.configVersion || ''}`], ['Settings source', Store.get(K.config, null) ? `Saved on this phone${m.basedOn ? ' (based on ' + m.basedOn + ')' : ''}` : 'settings.json from the server'],
       ['Server settings.json', S.defaultsSource === 'server' ? `Loaded (${S.defaults.meta.configVersion || 'no version'})` : S.defaultsSource === 'cache' ? 'Not reachable — using a saved copy' : 'Not available'],
       ['Storage used', Math.round(Store.size() / 102.4) / 10 + ' KB'], ['Browser storage', Store.ok ? 'Available' : 'BLOCKED — nothing is kept']].map(([k, v]) => h('tr', null, h('td', null, k), h('td', null, v))))),
     card(h('p', { class: 'small', style: { marginTop: 0 } }, 'On this phone only: saved settings, today’s draft, recent drafts, unsent snapshots and the Sheets access key. Clearing the browser’s site data removes them. Google Sheets holds the snapshots you save.'),
