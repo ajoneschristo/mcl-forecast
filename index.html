@@ -203,6 +203,21 @@ select.inp{appearance:none;-webkit-appearance:none;background-image:linear-gradi
 /* report */
 pre.report,textarea.report{display:block;width:100%;margin:0;white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere;font-family:var(--mono);font-size:.88rem;line-height:1.5;background:var(--soft);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:12px}
 textarea.report{min-height:62vh;background:var(--field);resize:vertical}
+pre.report b,.rte b{font-weight:700} pre.report sub,pre.report sup,.rte sub,.rte sup,.diff sub,.diff sup{line-height:0;font-size:.72em}
+.rtebox{border:1px solid var(--line);border-radius:10px;background:var(--field)}
+.rtebox:focus-within{outline:2px solid rgba(47,125,50,.35);border-color:var(--primary)}
+.rtebar{position:sticky;top:0;z-index:3;display:flex;flex-wrap:wrap;gap:2px;padding:4px;border-bottom:1px solid var(--line);background:var(--soft);border-radius:10px 10px 0 0}
+#main .rtebar{top:56px} #main .split > .side .rtebar{top:0}
+.fbtn{min-width:40px;height:36px;padding:0 8px;border:0;border-radius:8px;background:transparent;color:var(--text);font-size:16px;font-weight:600;font-family:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.fbtn i,.fbtn u,.fbtn s{font-family:Georgia,serif} .fbtn b{font-weight:800} .fbtn sub,.fbtn sup{font-size:.62em;line-height:0}
+.fbtn:active{background:var(--line)} .fbtn[aria-pressed=true]{background:var(--accent-soft);color:var(--blue)}
+.fbtn[data-cmd=removeFormat]{margin-left:auto;color:var(--muted)}
+.rte{display:block;width:100%;min-height:84px;padding:10px 12px;white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere;outline:none;color:var(--text);font-size:16px;line-height:1.5;-webkit-user-select:text;user-select:text}
+.rte.mono{font-family:var(--mono);font-size:14px}
+.rte:empty::before{content:attr(data-placeholder);color:var(--muted)}
+.rte.report{font-family:var(--mono);font-size:.88rem;min-height:62vh}
+.rte .ph,pre.report .ph{border-radius:5px;padding:0 3px;background:var(--accent-soft);color:var(--blue);font-family:var(--mono);font-size:.92em;font-weight:inherit;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.rte .ph{cursor:default;-webkit-user-select:all;user-select:all}
 .diff{font-family:var(--mono);font-size:.84rem;white-space:pre-wrap;word-break:break-word;border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .diff div{padding:2px 8px}
 .diff .add{background:var(--ok-bg)} .diff .del{background:var(--err-bg);text-decoration:line-through;text-decoration-color:rgba(180,35,24,.5)}
@@ -377,7 +392,7 @@ details.more[open] > summary::before{content:"▾ "}
              7 Calculation · 8 Collections · 9 Templates · 10 Drafts ·
              11 Snapshot payloads · 12 Reference tools · 13 Field display
    ===================================================================== */
-const APP_VERSION = '2.3.0';
+const APP_VERSION = '2.4.0';
 const SCHEMA_VERSION = 2;
 const KEY_RE = /^[a-z][a-z0-9_]{0,47}$/;
 const TAB_RE = /^[^\[\]\*\?\/\\:]{1,100}$/;
@@ -875,7 +890,7 @@ const MAPPING_ONLY_VARS = [
   { key: 'saved_at', label: 'Saved at', type: 'text', description: 'Date and time of the save.' }
 ];
 const RESERVED_KEYS = new Set([...Formula.RESERVED, ...SYSTEM_VARS.map(s => s.key), ...MAPPING_ONLY_VARS.map(s => s.key)]);
-const DEFAULT_PREFS = { appTitle: 'MCL Despatch Forecast', rounding: 'truncate', decimals: 2, dateFormat: 'DD.MM.YYYY', historySize: 14, showResultsOnForecast: true, headline: null, stepper: 'auto', lastValues: true };
+const DEFAULT_PREFS = { appTitle: 'MCL Despatch Forecast', rounding: 'truncate', decimals: 2, dateFormat: 'DD.MM.YYYY', historySize: 14, showResultsOnForecast: true, headline: null, stepper: 'auto', lastValues: true, copyFormat: 'whatsapp' };
 /** Per-field daily-screen options. null = follow the app-wide default. */
 const DEFAULT_FIELD_UI = { buttons: null, step: null, lastValue: null, half: false, placeholder: '', warnBlank: false };
 const TAG_COLORS = ['blue', 'green', 'amber', 'red', 'purple', 'teal', 'gray'];
@@ -925,6 +940,7 @@ function normalizeConfig(cfg) {
   const A = Util.arr;
   cfg.meta = Object.assign({ name: 'Custom configuration', configVersion: '', description: '' }, cfg.meta || {});
   cfg.preferences = Object.assign({}, DEFAULT_PREFS, cfg.preferences || {});
+  if (!['whatsapp', 'plain', 'rich'].includes(cfg.preferences.copyFormat)) cfg.preferences.copyFormat = 'whatsapp';
   cfg.units = cfg.units || { dimensions: [], units: [] };
   cfg.units.dimensions = A(cfg.units.dimensions); cfg.units.units = A(cfg.units.units);
   for (const k of ['compartments', 'fields', 'constants', 'calculations', 'checks', 'collections']) cfg[k] = A(cfg[k]);
@@ -1695,13 +1711,13 @@ function buildPush(C, draft, comp, reportText, now) {
   for (const m of Util.arr(cfg.sheets.cellMappings)) {
     if (m.enabled === false) continue;
     const key = C.resolve(m.key);
-    if (key in special) { cells.push({ tab: m.tab, cell: m.cell, key, value: special[key] }); continue; }
+    if (key in special) { cells.push({ tab: m.tab, cell: m.cell, key, value: key === 'report_text' ? Markup.exportText(special[key], cfg.preferences.copyFormat) : special[key] }); continue; }
     const v = C.vars.get(key), r = comp.values.get(key);
     let val = null;
     if (v && v.kind === 'collection') { const items = lineItems(C, v, draft); val = m.valueMode === 'count' ? items.length : collectionText(v, draft, C); }
     else if (v) val = sheetValue(C, v, r, m.valueMode);
     if (val == null) skipped.push({ key, tab: m.tab, cell: m.cell, reason: r && r.error ? r.error : 'not available' });
-    else cells.push({ tab: m.tab, cell: m.cell, key, value: val });
+    else cells.push({ tab: m.tab, cell: m.cell, key, value: typeof val === 'string' && v && v.type !== 'date' ? Markup.exportText(val, cfg.preferences.copyFormat) : val });
   }
   const contentHash = Util.hash(JSON.stringify(cells.filter(c => c.key !== 'saved_at').map(c => [c.tab, c.cell, c.value])));
   const requestId = Util.uid('rq');
@@ -1773,7 +1789,131 @@ function fieldUi(prefs, f) {
   return { buttons, step, stepDp: Math.max(dp, (String(step).split('.')[1] || '').length), lastValue, half: !!u.half, placeholder: String(u.placeholder || ''), warnBlank: !!u.warnBlank };
 }
 
-const Engine = { APP_VERSION, buildPush, TAG_COLORS, DEFAULT_FIELD_UI, fieldUi, lineItems, linesText, tagNames, SCHEMA_VERSION, KEY_RE, TAB_RE, CELL_RE, Util, Units, Num, Formula, Template, SYSTEM_VARS, MAPPING_ONLY_VARS, RESERVED_KEYS, migrateConfig, normalizeConfig, compileConfig, computeAll, formatValue, sheetValue, parseFieldValue, formatLine, renderLines, renderSections, collectionText, activeTemplate, newDraft, ensureDraftShape, draftHasContent, findReferences, renameKeyEverywhere, allKeys, reconcileLines, headlineKeys, Migrations };
+/* ---------- 14. Text formatting ----------
+   Stored in the text the WhatsApp way where WhatsApp has a mark — *bold* _italic_ ~strikethrough~ —
+   and as tags where it has none — <u>underline</u> <sub>sub</sub> <sup>super</sup>.
+   The app shows the formatting itself, never the marks. Copy / Share / Sheets turn it into:
+     whatsapp — WhatsApp marks; underline as combining low lines, sub/superscript as Unicode characters
+     plain    — no marks at all
+     rich     — HTML (for email and documents), with the WhatsApp text as the plain-text fallback */
+const Markup = (() => {
+  const MARKS = { '*': 'b', '_': 'i', '~': 's' }, KEYS = ['b', 'i', 's', 'u', 'sub', 'sup'];
+  const ZW = '​';
+  const wordish = c => c !== undefined && /[\p{L}\p{N}]/u.test(c);
+  const space = c => c === undefined || /\s/.test(c);
+  const SUP = { 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹', '+': '⁺', '-': '⁻', '=': '⁼', '(': '⁽', ')': '⁾', a: 'ᵃ', b: 'ᵇ', c: 'ᶜ', d: 'ᵈ', e: 'ᵉ', f: 'ᶠ', g: 'ᵍ', h: 'ʰ', i: 'ⁱ', j: 'ʲ', k: 'ᵏ', l: 'ˡ', m: 'ᵐ', n: 'ⁿ', o: 'ᵒ', p: 'ᵖ', r: 'ʳ', s: 'ˢ', t: 'ᵗ', u: 'ᵘ', v: 'ᵛ', w: 'ʷ', x: 'ˣ', y: 'ʸ', z: 'ᶻ', A: 'ᴬ', B: 'ᴮ', D: 'ᴰ', E: 'ᴱ', G: 'ᴳ', H: 'ᴴ', I: 'ᴵ', J: 'ᴶ', K: 'ᴷ', L: 'ᴸ', M: 'ᴹ', N: 'ᴺ', O: 'ᴼ', P: 'ᴾ', R: 'ᴿ', T: 'ᵀ', U: 'ᵁ', V: 'ⱽ', W: 'ᵂ' };
+  const SUB = { 0: '₀', 1: '₁', 2: '₂', 3: '₃', 4: '₄', 5: '₅', 6: '₆', 7: '₇', 8: '₈', 9: '₉', '+': '₊', '-': '₋', '=': '₌', '(': '₍', ')': '₎', a: 'ₐ', e: 'ₑ', h: 'ₕ', i: 'ᵢ', j: 'ⱼ', k: 'ₖ', l: 'ₗ', m: 'ₘ', n: 'ₙ', o: 'ₒ', p: 'ₚ', r: 'ᵣ', s: 'ₛ', t: 'ₜ', u: 'ᵤ', v: 'ᵥ', x: 'ₓ' };
+  const mapChars = (t, M) => Array.from(t).map(ch => M[ch] || ch).join('');
+  function closeOf(line, from, c, tpl) {
+    for (let k = from; k < line.length; k++) {
+      if (tpl && line.startsWith('{{', k)) { const e = line.indexOf('}}', k + 2); if (e >= 0) { k = e + 1; continue; } }
+      if (line[k] === c && k > from && !space(line[k - 1]) && !wordish(line[k + 1])) return k;
+    }
+    return -1;
+  }
+  function parseInto(line, st, tpl, out) {
+    let buf = '';
+    const flush = () => { if (buf) { out.push(Object.assign({ t: buf }, st)); buf = ''; } };
+    for (let i = 0; i < line.length;) {
+      if (tpl && line.startsWith('{{', i)) { const e = line.indexOf('}}', i + 2); if (e >= 0) { flush(); out.push(Object.assign({ t: line.slice(i, e + 2), ph: true }, st)); i = e + 2; continue; } }
+      if (tpl && line[i] === '\\' && i + 1 < line.length) { buf += line.slice(i, i + 2); i += 2; continue; }
+      const tm = /^<(u|sub|sup)>/.exec(line.slice(i, i + 5));
+      if (tm) {
+        const close = '</' + tm[1] + '>', a = i + tm[0].length, e = line.indexOf(close, a);
+        if (e > a) { flush(); parseInto(line.slice(a, e), Object.assign({}, st, { [tm[1]]: true }), tpl, out); i = e + close.length; continue; }
+      }
+      const c = line[i], f = MARKS[c];
+      if (f && !st[f] && !wordish(line[i - 1]) && !space(line[i + 1]) && line[i + 1] !== c) {
+        const e = closeOf(line, i + 1, c, tpl);
+        if (e > 0) { flush(); parseInto(line.slice(i + 1, e), Object.assign({}, st, { [f]: true }), tpl, out); i = e + 1; continue; }
+      }
+      buf += c; i++;
+    }
+    flush();
+  }
+  /** Lines of runs: [[{t, b, i, s, u, sub, sup, ph}]]. ph = a {{placeholder}} (template mode). */
+  function parse(text, opts) {
+    const tpl = !!(opts && opts.template);
+    return String(text == null ? '' : text).replace(/\r/g, '').split('\n').map(line => { const out = []; parseInto(line, {}, tpl, out); return out; });
+  }
+  const esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const strip = t => t.split(ZW).join('');
+  function runHtml(r, editor) {
+    let x = esc(strip(r.t));
+    if (r.ph) x = `<span class="ph"${editor ? ' contenteditable="false"' : ''} data-ph="${esc(r.t)}">${x}</span>`;
+    if (r.sup) x = `<sup>${x}</sup>`; if (r.sub) x = `<sub>${x}</sub>`; if (r.u) x = `<u>${x}</u>`;
+    if (r.s) x = `<s>${x}</s>`; if (r.i) x = `<i>${x}</i>`; if (r.b) x = `<b>${x}</b>`;
+    return x;
+  }
+  /** HTML showing the formatting (no marks). Lines joined with \n (for white-space:pre-wrap) or <br> (editor). */
+  function toHtml(text, opts) {
+    opts = opts || {};
+    const html = parse(text, opts).map(runs => runs.map(r => runHtml(r, opts.editor)).join('')).join(opts.editor ? '<br>' : '\n');
+    return opts.editor && !opts.fragment && /\n$/.test(String(text || '')) ? html + '<br>' : html;
+  }
+  const sameStyle = (a, b) => KEYS.every(k => !!a[k] === !!b[k]) && !a.ph && !b.ph;
+  const WA = ['b', 'i', 's'], OPEN = { b: '*', i: '_', s: '~' };
+  const edgeWordish = (r, end) => r && (r.ph || wordish(end ? r.t.slice(-1) : r.t[0]));
+  function leaf(r, mode) {
+    if (r.ph) return r.t;
+    const g = /^(\s*)([\s\S]*?)(\s*)$/.exec(r.t);
+    let core = g[2];
+    if (!core) return r.t;
+    if (mode === 'store') {
+      if (r.sub) core = '<sub>' + core + '</sub>'; if (r.sup) core = '<sup>' + core + '</sup>'; if (r.u) core = '<u>' + core + '</u>';
+    } else {
+      if (r.sup) core = mapChars(core, SUP); else if (r.sub) core = mapChars(core, SUB);
+      if (r.u && mode === 'whatsapp') core = Array.from(core).map(ch => (/\s/.test(ch) ? ch : ch + '̲')).join('');
+    }
+    return g[1] + core + g[3];
+  }
+  // Wraps the longest stretch of runs sharing a mark, so "*The _word_ here*" stays one bold span.
+  function serRuns(runs, active, mode) {
+    let out = '';
+    for (let i = 0; i < runs.length;) {
+      const r = runs[i];
+      let best = null, bestJ = i + 1;
+      if (mode !== 'plain') for (const k of WA) {
+        if (!r[k] || active[k]) continue;
+        let j = i; while (j < runs.length && runs[j][k]) j++;
+        if (j > bestJ - (best ? 0 : 1)) { best = k; bestJ = j; }
+      }
+      if (!best) { out += leaf(r, mode); i++; continue; }
+      const inner = serRuns(runs.slice(i, bestJ), Object.assign({}, active, { [best]: true }), mode);
+      const g = /^(\s*)([\s\S]*?)(\s*)$/.exec(inner);
+      if (!g[2]) { out += inner; i = bestJ; continue; }
+      let pre = g[1], post = g[3];
+      if (!pre && (edgeWordish(runs[i - 1], true) || (i === 0 && wordish(out.slice(-1))))) pre = ZW;
+      if (!post && edgeWordish(runs[bestJ], false)) post = ZW;
+      out += pre + OPEN[best] + g[2] + OPEN[best] + post;
+      i = bestJ;
+    }
+    return out;
+  }
+  /** Lines of runs back to text. mode: 'store' (marks + tags), 'whatsapp', 'plain'.
+      Spaces stay outside the marks; a mark touching a letter gets a zero-width space so WhatsApp still sees it. */
+  function serialize(lines, mode) {
+    mode = mode || 'store';
+    return lines.map(runs => {
+      const m = [];
+      for (const r0 of runs) {
+        const r = Object.assign({}, r0, { t: r0.ph ? r0.t : strip(String(r0.t)) });
+        if (!r.t) continue;
+        const last = m[m.length - 1];
+        if (last && sameStyle(last, r)) last.t += r.t; else m.push(r);
+      }
+      return serRuns(m, {}, mode);
+    }).join('\n');
+  }
+  const toWhatsApp = text => serialize(parse(text), 'whatsapp');
+  const toPlain = text => serialize(parse(text), 'plain');
+  const toRichHtml = text => parse(text).map(runs => runs.map(r => runHtml(r, false)).join('')).join('<br>');
+  /** Text for Copy / Share / Sheets in the chosen format ('rich' gives the WhatsApp text here). */
+  const exportText = (text, fmt) => (fmt === 'plain' ? toPlain(text) : toWhatsApp(text));
+  return { parse, toHtml, serialize, toWhatsApp, toPlain, toRichHtml, exportText, esc };
+})();
+
+const Engine = { APP_VERSION, Markup, buildPush, TAG_COLORS, DEFAULT_FIELD_UI, fieldUi, lineItems, linesText, tagNames, SCHEMA_VERSION, KEY_RE, TAB_RE, CELL_RE, Util, Units, Num, Formula, Template, SYSTEM_VARS, MAPPING_ONLY_VARS, RESERVED_KEYS, migrateConfig, normalizeConfig, compileConfig, computeAll, formatValue, sheetValue, parseFieldValue, formatLine, renderLines, renderSections, collectionText, activeTemplate, newDraft, ensureDraftShape, draftHasContent, findReferences, renameKeyEverywhere, allKeys, reconcileLines, headlineKeys, Migrations };
 if (typeof module !== 'undefined' && module.exports) module.exports = Engine;
 
 /* =====================================================================
@@ -2060,6 +2200,143 @@ async function copyText(text) {
   ta.remove(); return ok;
 }
 
+/** Copy report-style text in the chosen format. 'rich' puts HTML on the clipboard with WhatsApp text as the plain-text part,
+    so pasting into WhatsApp still works. */
+async function copyFormatted(markup, fmt) {
+  const text = Engine.Markup.exportText(markup, fmt);
+  if (fmt === 'rich' && window.ClipboardItem && navigator.clipboard && navigator.clipboard.write && window.isSecureContext) {
+    try {
+      const html = '<div style="white-space:pre-wrap">' + Engine.Markup.toRichHtml(markup) + '</div>';
+      await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([text], { type: 'text/plain' }) })]);
+      return true;
+    } catch (e) { /* fall back to text */ }
+  }
+  return copyText(text);
+}
+const COPY_FORMATS = { whatsapp: 'for WhatsApp', plain: 'as plain text', rich: 'with formatting' };
+const copyFormat = () => (S.config && S.config.preferences.copyFormat) || 'whatsapp';
+/** Shows text with its formatting (bold etc.) instead of the marks. */
+function showFormatted(el, text) { el.innerHTML = Engine.Markup.toHtml(text); return el; }
+
+/* ---------- Formatted text editor ----------
+   Shows bold / italic / underline / strikethrough / sub / superscript as formatting, never as marks.
+   Its value is text with WhatsApp marks (see Engine.Markup). template: {{placeholders}} become chips. */
+const FMT_TOOLS = [
+  ['bold', 'Bold', () => h('b', null, 'B')], ['italic', 'Italic', () => h('i', null, 'I')], ['underline', 'Underline', () => h('u', null, 'U')],
+  ['strikeThrough', 'Strikethrough', () => h('s', null, 'S')], ['subscript', 'Subscript', () => ['x', h('sub', null, '2')]],
+  ['superscript', 'Superscript', () => ['x', h('sup', null, '2')]], ['removeFormat', 'Clear formatting', () => ['T', h('sub', null, '×')]]];
+function editorLines(root) {
+  const lines = [[]];
+  let needNl = false, lastBr = false;
+  const cur = () => lines[lines.length - 1];
+  const nl = () => { lines.push([]); };
+  const pushRun = r => { if (needNl) { nl(); needNl = false; } cur().push(r); lastBr = false; };
+  const styleOf = (el, st) => {
+    const s2 = Object.assign({}, st), t = el.tagName, cs = el.style || {};
+    if (t === 'B' || t === 'STRONG') s2.b = true;
+    if (t === 'I' || t === 'EM') s2.i = true;
+    if (t === 'U' || t === 'INS') s2.u = true;
+    if (t === 'S' || t === 'STRIKE' || t === 'DEL') s2.s = true;
+    if (t === 'SUB') { s2.sub = true; s2.sup = false; }
+    if (t === 'SUP') { s2.sup = true; s2.sub = false; }
+    const fw = cs.fontWeight; if (fw) s2.b = fw === 'bold' || fw === 'bolder' || Number(fw) >= 600;
+    if (cs.fontStyle) s2.i = cs.fontStyle === 'italic' || cs.fontStyle === 'oblique';
+    const td = cs.textDecorationLine || cs.textDecoration || '';
+    if (td) { if (/underline/.test(td)) s2.u = true; if (/line-through/.test(td)) s2.s = true; if (td === 'none') { s2.u = false; s2.s = false; } }
+    if (cs.verticalAlign === 'sub') { s2.sub = true; s2.sup = false; } else if (cs.verticalAlign === 'super') { s2.sup = true; s2.sub = false; }
+    return s2;
+  };
+  const walk = (node, st) => {
+    for (const c of node.childNodes) {
+      if (c.nodeType === 3) {
+        const parts = c.nodeValue.replace(/ /g, ' ').replace(/\r/g, '').split('\n');
+        parts.forEach((t, k) => { if (k) { if (needNl) { nl(); needNl = false; } nl(); lastBr = true; } if (t) pushRun(Object.assign({ t }, st)); });
+      } else if (c.nodeType === 1) {
+        const tag = c.tagName;
+        if (tag === 'BR') {
+          if (needNl) { nl(); needNl = false; }
+          const blockEnd = c === node.lastChild && node !== root && /^(DIV|P|LI|H[1-6])$/.test(node.tagName);
+          if (blockEnd) { needNl = true; lastBr = false; } else { nl(); lastBr = true; }
+          continue;
+        }
+        if (c.dataset && c.dataset.ph != null) { pushRun(Object.assign({ t: c.dataset.ph, ph: true }, st)); continue; }
+        const block = /^(DIV|P|LI|H[1-6])$/.test(tag);
+        if (block && cur().length) needNl = true;
+        walk(c, styleOf(c, st));
+        if (block) needNl = true;
+      }
+    }
+  };
+  walk(root, {});
+  if (lastBr && lines.length > 1 && !cur().length) lines.pop(); // a trailing <br> only holds the caret
+  return lines;
+}
+function richEditor(opts) {
+  opts = opts || {};
+  const tpl = !!opts.template, M = Engine.Markup;
+  const ed = h('div', { class: 'rte' + (opts.mono ? ' mono' : '') + (opts.cls ? ' ' + opts.cls : ''), contenteditable: 'true', role: 'textbox', 'aria-multiline': 'true',
+    'aria-label': opts.label || 'Text', 'data-placeholder': opts.placeholder || null, spellcheck: tpl ? 'false' : 'true', autocapitalize: tpl ? 'off' : 'sentences', id: opts.id || null, style: opts.minHeight ? { minHeight: opts.minHeight } : null });
+  let cache = null, saved = null, fired = false;
+  const write = v => { cache = String(v == null ? '' : v); ed.innerHTML = M.toHtml(cache, { template: tpl, editor: true }); };
+  Object.defineProperty(ed, 'value', { get: () => (cache != null ? cache : (cache = M.serialize(editorLines(ed), 'store'))), set: write });
+  const btns = FMT_TOOLS.map(([cmd, label, face]) => {
+    const b = h('button', { type: 'button', class: 'fbtn', title: label, 'aria-label': label, 'aria-pressed': 'false', 'data-cmd': cmd }, face());
+    b.addEventListener('pointerdown', e => e.preventDefault()); b.addEventListener('mousedown', e => e.preventDefault());
+    b.addEventListener('click', () => run(cmd));
+    if (cmd === 'removeFormat') b.removeAttribute('aria-pressed');
+    return b;
+  });
+  const bar = h('div', { class: 'rtebar', role: 'toolbar', 'aria-label': 'Text formatting' }, btns);
+  const inside = () => { const sel = getSelection(); return sel && sel.rangeCount && ed.contains(sel.anchorNode); };
+  const updState = () => { if (!inside()) return; for (const b of btns) if (b.dataset.cmd !== 'removeFormat') { let on = false; try { on = document.queryCommandState(b.dataset.cmd); } catch (e) { on = false; } b.setAttribute('aria-pressed', String(!!on)); } };
+  const changed = () => { cache = null; fired = true; if (opts.onInput) opts.onInput(ed.value); updState(); };
+  const restore = () => {
+    if (document.activeElement === ed && inside()) return;
+    ed.focus({ preventScroll: true }); // focus alone may put the caret at the start: put back where it was
+    const sel = getSelection(); sel.removeAllRanges();
+    if (saved && ed.contains(saved.startContainer)) sel.addRange(saved);
+    else { const r = document.createRange(); r.selectNodeContents(ed); r.collapse(false); sel.addRange(r); }
+  };
+  const run = cmd => {
+    restore(); fired = false;
+    try { document.execCommand('styleWithCSS', false, false); } catch (e) { /* older browsers */ }
+    if (cmd === 'subscript' || cmd === 'superscript') { const other = cmd === 'subscript' ? 'superscript' : 'subscript'; try { if (document.queryCommandState(other)) document.execCommand(other, false, null); } catch (e) { /* ignore */ } }
+    try { document.execCommand(cmd, false, null); } catch (e) { /* ignore */ }
+    if (!fired) changed(); else updState();
+  };
+  /** Inserts text (with marks and {{placeholders}}) at the cursor, replacing any selection. */
+  const insert = markup => {
+    restore();
+    const sel = getSelection(), r = sel.getRangeAt(0);
+    const frag = r.createContextualFragment(M.toHtml(markup, { template: tpl, editor: true, fragment: true }));
+    const last = frag.lastChild;
+    r.deleteContents(); r.insertNode(frag);
+    if (last) {
+      if (last.nodeName === 'BR' && !last.nextSibling) last.after(document.createElement('br'));
+      const r2 = document.createRange(); r2.setStartAfter(last); r2.collapse(true); sel.removeAllRanges(); sel.addRange(r2);
+    }
+    changed();
+  };
+  const selected = () => {
+    const sel = getSelection(), r = inside() && sel.getRangeAt(0) || saved;
+    if (!r || r.collapsed || !ed.contains(r.startContainer)) return '';
+    const box = document.createElement('div'); box.appendChild(r.cloneContents());
+    return M.serialize(editorLines(box), 'store');
+  };
+  const lineBreak = () => { let ok = false; try { ok = document.execCommand('insertLineBreak'); } catch (e) { ok = false; } if (!ok) insert('\n'); else if (!fired) changed(); };
+  ed.addEventListener('input', changed);
+  ed.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); fired = false; lineBreak(); } });
+  ed.addEventListener('beforeinput', e => { if (e.inputType === 'insertParagraph') { e.preventDefault(); fired = false; lineBreak(); } });
+  ed.addEventListener('paste', e => { const t = e.clipboardData && e.clipboardData.getData('text/plain'); if (t == null || t === '') return; e.preventDefault(); insert(t.replace(/\r\n?/g, '\n')); });
+  ed.addEventListener('drop', e => e.preventDefault());
+  const onSel = () => { if (!ed.isConnected) { document.removeEventListener('selectionchange', onSel); return; } if (inside()) { saved = getSelection().getRangeAt(0).cloneRange(); updState(); } };
+  document.addEventListener('selectionchange', onSel);
+  write(opts.value);
+  const box = h('div', { class: 'rtebox' + (opts.boxCls ? ' ' + opts.boxCls : '') }, bar, ed);
+  box.ed = ed; box.insert = insert; box.selected = selected;
+  return box;
+}
+
 /* ---------- Config activation, drafts ---------- */
 function activateConfig(cfg) {
   S.config = cfg;
@@ -2133,7 +2410,7 @@ function updateChrome() {
 }
 const Views = {};
 /* ---------- Build number: goes up by one with every build sent out (build.sh stamps it) ---------- */
-const BUILD_NO = '3';
+const BUILD_NO = '4';
 function buildFooter() { return h('footer', { class: 'buildfoot', id: 'buildInfo' }, 'Build ' + BUILD_NO); }
 function renderToday() {
   S.live = [];
@@ -2655,11 +2932,9 @@ function reportCard() {
   const stopEdit = () => { S.editingReport = false; if (S.draft.report.edited === S.report.text) { S.draft.report.edited = null; S.draft.report.editedBase = null; } saveDraft(); renderContent(); runLive(); };
   const renderContent = () => {
     if (S.editingReport) {
-      const ta = h('textarea', { class: 'report', id: 'reportEdit', 'aria-label': 'Edit report' });
-      ta.value = finalReport();
-      ta.addEventListener('input', () => { S.draft.report.edited = ta.value; saveDraft(); runLive(); });
-      put(content, ta, h('div', { class: 'hint' }, 'A one-off change for today. To change the wording every day, use Customize.'));
-    } else { const pre = h('pre', { class: 'report', id: 'reportText' }); pre.textContent = finalReport(); put(content, pre); }
+      const box = richEditor({ id: 'reportEdit', label: 'Edit report', cls: 'report', value: finalReport(), onInput: v => { S.draft.report.edited = v; saveDraft(); runLive(); } });
+      put(content, box, h('div', { class: 'hint' }, 'A one-off change for today. Select text and use the buttons to format it. To change the wording every day, use Customize.'));
+    } else put(content, showFormatted(h('pre', { class: 'report', id: 'reportText' }), finalReport()));
     let copyB;
     put(tools,
       copyB = iconBtn('copy', 'Copy report', () => doCopy(copyB), 'ghost', { id: 'copyBtn' }),
@@ -2667,7 +2942,7 @@ function reportCard() {
       S.editingReport ? iconBtn('check', 'Done editing', stopEdit, 'on', { id: 'editDoneBtn' }) : iconBtn('edit', 'Edit today’s report', startEdit, 'ghost', { id: 'editBtn' }));
   };
   S.live.push(() => {
-    if (!S.editingReport) { const pre = $('#reportText'); if (pre) pre.textContent = finalReport(); }
+    if (!S.editingReport) { const pre = $('#reportText'); if (pre) showFormatted(pre, finalReport()); }
     const edited = S.draft.report.edited != null;
     badge.textContent = edited ? 'Edited' : 'Generated'; badge.className = 'badge ' + (edited ? 'warn' : 'ok');
     put(resetBox, edited && !S.editingReport ? h('button', { type: 'button', class: 'btn sm', style: { marginTop: '8px' }, onclick: resetToGenerated }, icon('undo'), 'Back to the generated report') : null);
@@ -2702,16 +2977,17 @@ async function checkErrorsBefore(action) {
 }
 async function doCopy(btn) {
   if (!(await checkErrorsBefore('Copy'))) return;
-  if (await copyText(finalReport().trim())) { buzz(15); flashDone(btn && btn.tagName ? btn : $('#barCopy'), 'copy'); toast('Copied — ready to paste'); }
+  const fmt = copyFormat();
+  if (await copyFormatted(finalReport().trim(), fmt)) { buzz(15); flashDone(btn && btn.tagName ? btn : $('#barCopy'), 'copy'); toast(`Copied ${COPY_FORMATS[fmt] || ''} — ready to paste`); }
   else toast('Copy failed — select the text and copy it manually');
 }
 async function doShare() {
   if (!(await checkErrorsBefore('Share'))) return;
-  const text = finalReport().trim();
+  const report = finalReport().trim(), text = Engine.Markup.exportText(report, copyFormat() === 'plain' ? 'plain' : 'whatsapp');
   if (navigator.share) { try { await navigator.share({ text }); } catch (e) { if (e && e.name !== 'AbortError') toast('Sharing failed: ' + e.message); } return; }
   // This browser has no share sheet (some desktop browsers): offer what it can do.
   const v = await actionSheet('Share the report', [{ label: 'Email', value: 'mail' }, { label: 'Copy to clipboard', value: 'copy' }]);
-  if (v === 'mail') location.href = 'mailto:?subject=' + encodeURIComponent('Despatch forecast ' + fmtDate(S.draft.forecastDate)) + '&body=' + encodeURIComponent(text);
+  if (v === 'mail') location.href = 'mailto:?subject=' + encodeURIComponent('Despatch forecast ' + fmtDate(S.draft.forecastDate)) + '&body=' + encodeURIComponent(Engine.Markup.toPlain(report));
   else if (v === 'copy') doCopy();
 }
 async function resetToGenerated() {
@@ -2733,7 +3009,7 @@ function compareSheet() {
     const ops = lineDiff(String(S.draft.report.edited || '').split('\n'), S.report.text.split('\n'));
     return h('div', null,
       h('p', { class: 'small muted', style: { marginTop: 0 } }, 'Struck-through red lines are only in your edited version. Green lines are only in the newly generated report.'),
-      h('div', { class: 'diff' }, ops.map(o => h('div', { class: o.t }, (o.t === 'add' ? '+ ' : o.t === 'del' ? '− ' : '  ') + (o.s || ' ')))),
+      h('div', { class: 'diff' }, ops.map(o => h('div', { class: o.t }, (o.t === 'add' ? '+ ' : o.t === 'del' ? '− ' : '  '), showFormatted(h('span'), o.s || ' ')))),
       h('div', { class: 'actions', style: { marginTop: '12px' } },
         h('button', { type: 'button', class: 'btn', onclick: () => { S.draft.report.editedBase = S.report.text; saveDraft(); api.close(); runLive(); } }, 'Keep my version'),
         h('button', { type: 'button', class: 'btn primary', onclick: () => { S.draft.report.edited = null; S.draft.report.editedBase = null; S.editingReport = false; saveDraft(); api.close(); renderToday(); toast('Using the generated report'); } }, 'Use generated')));
@@ -2895,19 +3171,12 @@ function layoutEditCard() {
   const W = S.working;
   const tpl = Engine.activeTemplate(W, S.draft);
   if (!tpl) return h('div');
-  const ta = h('textarea', { class: 'inp mono', spellcheck: 'false', autocapitalize: 'off', 'aria-label': 'Report wording', id: 'layoutEdit', style: { fontSize: '14px', lineHeight: '1.5', resize: 'none', overflow: 'hidden', minHeight: '160px' } });
-  ta.value = tpl.text;
-  ta.addEventListener('input', () => { tpl.text = ta.value; autoGrow(ta); editChanged(); });
-  requestAnimationFrame(() => autoGrow(ta));
-  const insertAt = (text, wrap) => {
-    const a = ta.selectionStart == null ? ta.value.length : ta.selectionStart, b = ta.selectionEnd == null ? a : ta.selectionEnd;
-    const ins = wrap ? `${text}\n${ta.value.slice(a, b) || '…'}\n{{end}}` : text;
-    ta.value = ta.value.slice(0, a) + ins + ta.value.slice(b); tpl.text = ta.value; autoGrow(ta); editChanged(); ta.focus();
-  };
+  const ta = richEditor({ id: 'layoutEdit', template: true, mono: true, label: 'Report wording', minHeight: '160px', value: tpl.text, onInput: v => { tpl.text = v; editChanged(); } });
+  const insertAt = (text, wrap) => { ta.insert(wrap ? `${text}\n${ta.selected() || '…'}\n{{end}}` : text); };
   const pre = h('pre', { class: 'report' }), probs = h('div');
   S.live.push(() => {
     const r = Engine.Template.render(S.WC, Engine.activeTemplate(S.WC.cfg, S.draft), Engine.computeAll(S.WC, S.draft), S.draft);
-    pre.textContent = r.text || '(empty)';
+    showFormatted(pre, r.text || '(empty)');
     const msgs = [...new Set(Engine.Template.check(tpl.text, S.WC).concat(r.errors.map(e => e.message)))];
     put(probs, msgs.length ? h('div', { class: 'banner err' }, h('div', { class: 'bt' }, h('ul', { style: { margin: 0 } }, msgs.slice(0, 8).map(m => h('li', null, m))))) : null);
   });
@@ -3651,7 +3920,7 @@ function variableDetail(v) {
     const usedBy = Engine.findReferences(S.working, v.key, v.aliases);
     const val = v.kind === 'collection' || v.kind === 'tag' ? (Engine.collectionText(v, S.draft, S.WC) || '(empty)') : r ? (Engine.formatValue(S.WC, v, r, { unit: true }) ?? '⚠ ' + r.error) : '—';
     const rows = [['Key', h('span', { class: 'mono' }, v.key)], ['Kind', kindName], v.unitText ? ['Unit', `${v.unitText} (${S.WC.units.dimName(v.unit ? v.unit.dim : {})})`] : ['Type', v.type],
-      cmp ? ['Compartment', cmp.name] : null, ['Value now', h('span', { style: { whiteSpace: 'pre-wrap' } }, val)], (v.aliases || []).length ? ['Also answers to', v.aliases.join(', ')] : null,
+      cmp ? ['Compartment', cmp.name] : null, ['Value now', showFormatted(h('span', { style: { whiteSpace: 'pre-wrap' } }), val)], (v.aliases || []).length ? ['Also answers to', v.aliases.join(', ')] : null,
       v.kind === 'calc' ? ['Formula', readsAs(v.calc.formula, S.WC)] : null, v.description ? ['Description', v.description] : null,
       ['Used by', usedBy.length ? usedBy.map(u => u.label).join(' · ') : 'Nothing yet']].filter(Boolean);
     const edit = { input: () => editField(S.working.fields.find(f => f.id === v.id)), constant: () => editConstant(S.working.constants.find(f => f.id === v.id)), calc: () => editCalc(S.working.calculations.find(f => f.id === v.id)), collection: v.adhoc ? () => editAdhoc() : () => editCollection(S.working.collections.find(f => f.id === v.id)),
@@ -3665,7 +3934,7 @@ function variableDetail(v) {
 SettingsPages['report:layouts'] = () => {
   const W = S.working, def = Engine.activeTemplate(W, null);
   const prev = h('pre', { class: 'report preview-box' });
-  try { prev.textContent = Engine.Template.render(S.WC, def, Engine.computeAll(S.WC, S.draft), S.draft).text; } catch (e) { prev.textContent = ''; }
+  try { showFormatted(prev, Engine.Template.render(S.WC, def, Engine.computeAll(S.WC, S.draft), S.draft).text); } catch (e) { prev.textContent = ''; }
   return h('div', null, intro('The report as text, with {{…}} where values go. The wording can also be edited with Customize on the main screen.'),
     card(h('div', { class: 'list' }, W.report.templates.map(t => row({ title: t.name, badges: [W.report.templates.length > 1 && t.id === W.report.activeTemplateId ? badge('Default', 'ok') : null, errBadge(t.id)], sub: 'Tap to edit', onOpen: () => editLayout(t),
         menu: () => [{ label: 'Make default', hidden: t.id === W.report.activeTemplateId, run: () => { W.report.activeTemplateId = t.id; commitWorking(`“${t.name}” is now the default layout`); } },
@@ -3689,7 +3958,7 @@ function editCollection(item) {
     build: (o, api, isNew) => {
       const kf = keyField(o, isNew, item, () => { keyTouched = true; });
       const prev = h('pre', { class: 'report', style: { marginTop: '6px' } });
-      const upd = () => { prev.textContent = Engine.renderLines(o.defaultLines, o.format) || '(starts empty)'; };
+      const upd = () => { showFormatted(prev, Engine.renderLines(o.defaultLines, o.format) || '(starts empty)'); };
       const ta = h('textarea', { class: 'inp', rows: 3, placeholder: 'One line per default remark (optional)' });
       ta.value = o.defaultLines.map(l => l.text).join('\n');
       ta.addEventListener('input', () => { o.defaultLines = Engine.reconcileLines(o.defaultLines, ta.value.split('\n').map(s => s.trim()).filter(Boolean)).map(l => ({ id: l.id, text: l.text, enabled: true, tags: _U.arr(l.tags) })); upd(); });
@@ -3728,25 +3997,16 @@ function editLayout(item) {
   editEntity({ title: 'Report layout', getList: cfg => cfg.report.templates, item, wide: true, what: o => `layout “${o.name}”`, owns: (e, o) => e.templateId === o.id,
     alsoApply: (cfg, o) => { if (state.isDefault) cfg.report.activeTemplateId = o.id; },
     build: o => {
-      const ta = h('textarea', { class: 'inp mono', spellcheck: 'false', autocapitalize: 'off', 'aria-label': 'Report layout text', style: { minHeight: '200px', fontSize: '14px', lineHeight: '1.5', resize: 'none', overflow: 'hidden' } });
-      ta.value = o.text;
-      requestAnimationFrame(() => autoGrow(ta));
-      ta.addEventListener('input', () => autoGrow(ta));
+      const ta = richEditor({ template: true, mono: true, label: 'Report layout text', minHeight: '200px', value: o.text, onInput: v => { o.text = v; preview(); } });
       const prevPre = h('pre', { class: 'report' }), probs = h('div');
       const preview = debounce(() => {
         const T = tempCompile(cfg => upsert(cfg.report.templates, o));
         const r = Engine.Template.render(T, T.cfg.report.templates.find(t => t.id === o.id), Engine.computeAll(T, S.draft), S.draft);
-        prevPre.textContent = r.text || '(empty)';
+        showFormatted(prevPre, r.text || '(empty)');
         const msgs = [...new Set(T.errors.filter(e => e.templateId === o.id).map(e => e.message.replace(/^Report “[^”]*”: /, '')).concat(r.errors.map(e => e.message)))];
         put(probs, msgs.length ? h('div', { class: 'banner err' }, h('div', { class: 'bt' }, h('ul', { style: { margin: 0 } }, msgs.slice(0, 10).map(m => h('li', null, m))))) : null);
       }, 200);
-      ta.addEventListener('input', () => { o.text = ta.value; preview(); });
-      const insertAt = (text, wrap) => {
-        const a = ta.selectionStart == null ? ta.value.length : ta.selectionStart, b = ta.selectionEnd == null ? a : ta.selectionEnd;
-        const sel = ta.value.slice(a, b);
-        const ins = wrap ? `${text}\n${sel || '…'}\n{{end}}` : text;
-        ta.value = ta.value.slice(0, a) + ins + ta.value.slice(b); o.text = ta.value; ta.focus(); preview();
-      };
+      const insertAt = (text, wrap) => { ta.insert(wrap ? `${text}\n${ta.selected() || '…'}\n{{end}}` : text); };
       preview();
       return h('div', null,
         card(F_text(o, 'name', 'Name'), W.report.templates.length > 1 ? F_check(state, 'isDefault', 'Default layout', { help: 'Used unless someone picks another layout on the daily screen.' }) : null),
@@ -3969,7 +4229,9 @@ SettingsPages['general:display'] = () => h('div', null,
       const sample = h('div', { class: 'hint' });
       const upd = () => { sample.textContent = 'Example: ' + _U.formatDate(_U.todayISO(), p.dateFormat); };
       upd();
-      return [h('div', { class: 'fields' }, F_select(p, 'rounding', 'Rounding', [['truncate', 'Truncate (cut off extra digits)'], ['round', 'Round (half away from zero)']]),
+      return [F_select(p, 'copyFormat', 'Copy & Share format', [['whatsapp', 'WhatsApp formatting — bold, italic… show in WhatsApp'], ['plain', 'Plain text — no formatting'], ['rich', 'Formatted text — for email and documents']],
+          { help: 'Bold, italic and strikethrough become WhatsApp’s own formatting; underline, subscript and superscript become special characters WhatsApp shows as they are (subscript and superscript exist for numbers, + − = ( ) and most small letters; others stay normal). Google Sheets receives the same text.' }),
+        h('div', { class: 'fields' }, F_select(p, 'rounding', 'Rounding', [['truncate', 'Truncate (cut off extra digits)'], ['round', 'Round (half away from zero)']]),
           F_select(p, 'decimals', 'Decimal places', [0, 1, 2, 3, 4, 5, 6].map(n => [String(n), String(n)]), { parse: Number })),
         F_text(p, 'dateFormat', 'Date format', { mono: true, onChange: upd, help: 'DD, D, MM, M, MMM, YYYY, YY, ddd. Default DD.MM.YYYY.' }), sample,
         F_check(p, 'showResultsOnForecast', 'Show the Results card', { defaultOn: true }),
@@ -4083,7 +4345,7 @@ function templateHelp() {
     h('p', null, m('| upper'), ' / ', m('| lower'), ' change case · ', m('| or "n/a"'), ' text to use when empty or not available · ', m('{{report_date | fmt DD-MMM-YYYY}}'), ' formats a date.'),
     h('p', null, m('{{if x}} … {{else}} … {{end}}'), ' shows a part only when x has a value (not zero, not empty) · ', m('{{if not x}}'), ' the opposite · ', m('{{if ir_talcher > 10[Rake]}}'), ' a condition · ', m('{{if false}}'), ' switches a part off.'),
     h('p', null, 'Escapes: ', m('\\n'), ' new line · ', m('\\t'), ' tab · ', m('\\\\'), ' a backslash · ', m('\\{'), ' and ', m('\\}'), ' braces (so ', m('\\{\\{x\\}\\}'), ' prints {{x}}).'),
-    h('p', null, '*text* is bold and _text_ is italic in WhatsApp.')));
+    h('p', null, 'Formatting: select text and use B, I, U, S, x₂ or x². Copy and Share turn it into WhatsApp formatting (Settings › General › Display).')));
 }
 
 /* ---------- Tags ---------- */
@@ -4135,25 +4397,17 @@ function editTextVar(item) {
     make: () => ({ id: _U.uid('tv'), key: '', label: '', text: '', description: '', enabled: true, order: S.working.textVars.length + 1, aliases: [] }),
     build: (o, api, isNew) => {
       const kf = keyField(o, isNew, item, () => { keyTouched = true; });
-      const ta = h('textarea', { class: 'inp mono', spellcheck: 'false', autocapitalize: 'off', 'aria-label': 'Custom variable text', rows: 4, placeholder: 'e.g. IR {{ir_total_rakes}} rakes / {{ir_total_lt | unit}}', style: { fontSize: '14px', lineHeight: '1.5', resize: 'none', overflow: 'hidden', minHeight: '96px' } });
-      ta.value = o.text;
-      requestAnimationFrame(() => autoGrow(ta));
+      const ta = richEditor({ template: true, mono: true, label: 'Custom variable text', minHeight: '96px', placeholder: 'e.g. IR {{ir_total_rakes}} rakes / {{ir_total_lt | unit}}', value: o.text, onInput: v => { o.text = v; preview(); } });
       const out = h('pre', { class: 'report', id: 'textVarPreview' }), probs = h('div');
       const preview = debounce(() => {
         const T = tempCompile(cfg => upsert(cfg.textVars, o));
         const mine = T.errors.filter(e => e.id === o.id).map(e => e.message.replace(/^[^:]{1,60}: /, ''));
         let val = '';
         if (o.key && Engine.KEY_RE.test(o.key)) { try { const r = Engine.computeAll(T, S.draft).values.get(o.key); val = r ? (r.ok ? r.value : (r.partial || '') ) : ''; if (r && !r.ok && !mine.length) mine.push(r.error); } catch (e) { mine.push(e.message); } }
-        out.textContent = val === '' ? '(empty)' : val;
+        showFormatted(out, val === '' ? '(empty)' : val);
         put(probs, mine.length ? h('div', { class: 'banner err' }, h('div', { class: 'bt' }, h('ul', { style: { margin: 0 } }, [...new Set(mine)].slice(0, 8).map(x => h('li', null, x))))) : null);
       }, 200);
-      ta.addEventListener('input', () => { o.text = ta.value; autoGrow(ta); preview(); });
-      const insertAt = (text, wrap) => {
-        const a = ta.selectionStart == null ? ta.value.length : ta.selectionStart, b = ta.selectionEnd == null ? a : ta.selectionEnd;
-        const sel = ta.value.slice(a, b);
-        const ins = wrap ? `${text}${sel || '…'}{{else}}{{end}}` : text;
-        ta.value = ta.value.slice(0, a) + ins + ta.value.slice(b); o.text = ta.value; autoGrow(ta); ta.focus(); preview();
-      };
+      const insertAt = (text, wrap) => { ta.insert(wrap ? `${text}${ta.selected() || '…'}{{else}}{{end}}` : text); };
       preview();
       return h('div', null,
         card(F_text(o, 'label', 'Name', { placeholder: 'e.g. IR summary line', onChange: v => { if (!keyTouched) { o.key = suggestUnique(v); kf.setKey(o.key); preview(); } } }), kf.el),
