@@ -144,9 +144,6 @@ select.inp{appearance:none;-webkit-appearance:none;background-image:linear-gradi
 .stepper button:first-child{border-right:0;border-radius:10px 0 0 10px}
 .stepper button:last-child{border-left:0;border-radius:0 10px 10px 0}
 .stepper button:active{background:var(--line)}
-.lastchip{display:inline-flex;align-items:center;gap:4px;min-height:28px;padding:0 9px;border:1px dashed var(--line);border-radius:999px;background:transparent;color:var(--muted);font-size:.8rem;font-weight:600;cursor:pointer;white-space:nowrap}
-.lastchip svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2}
-.lastchip:active{background:var(--soft)}
 .toggle{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:46px;padding:6px 0;cursor:pointer}
 .toggle .tl{flex:1;min-width:0}
 .toggle .tl b{display:block;font-weight:650;font-size:.94rem}
@@ -346,6 +343,16 @@ details.more[open] > summary::before{content:"▾ "}
 .sectitle h3{margin:0;flex:1}
 .preview-box{max-height:260px;overflow:auto}
 .datecard .card-b{display:flex;align-items:flex-end;gap:8px}
+.ib.sync{position:relative}
+.ib.sync::after{content:'';position:absolute;top:7px;right:7px;width:9px;height:9px;border-radius:50%;border:2px solid var(--card);background:transparent}
+.ib.sync[data-st=due]::after{background:#f59e0b} .ib.sync[data-st=err]::after{background:var(--danger)} .ib.sync[data-st=ok]::after{background:var(--primary)}
+.ib.sync[data-st=busy]::after{background:var(--blue);animation:pulse 1s ease-in-out infinite alternate}
+@keyframes pulse{from{opacity:.25}to{opacity:1}}
+.trigbox{margin:14px 0 4px;padding-top:12px;border-top:1px solid var(--line)} .trigbox .trigdelay .field{margin:0 0 4px}
+.sheetstate{display:flex;align-items:center;gap:8px;font-weight:600;font-size:.92rem;min-width:0}
+.sheetstate .sdot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--muted)}
+.sheetstate[data-st=ok] .sdot{background:var(--primary)} .sheetstate[data-st=due] .sdot{background:#f59e0b} .sheetstate[data-st=err] .sdot{background:var(--danger)}
+.sheetstate[data-st=busy] .sdot{background:var(--blue);animation:pulse 1s ease-in-out infinite alternate}
 .datebox{position:relative;display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer}
 .datebox .dateshow{pointer-events:none;white-space:nowrap}
 .datebox .dateshow.empty{color:var(--muted)}
@@ -359,7 +366,6 @@ details.more[open] > summary::before{content:"▾ "}
 .fgrid > .field{grid-column:1/-1}
 .fgrid > .field.half{grid-column:auto}
 .fgrid > .field.half .stepper button{flex-basis:40px}
-.fgrid > .field.half .lastchip{padding:0 6px}
 @media (min-width:560px){
   .fields{grid-template-columns:repeat(2,minmax(0,1fr))}
   .fields .field.wide{grid-column:1/-1}
@@ -398,7 +404,7 @@ details.more[open] > summary::before{content:"▾ "}
              7 Calculation · 8 Collections · 9 Templates · 10 Drafts ·
              11 Snapshot payloads · 12 Reference tools · 13 Field display
    ===================================================================== */
-const APP_VERSION = '2.4.0';
+const APP_VERSION = '2.5.0';
 const SCHEMA_VERSION = 2;
 const KEY_RE = /^[a-z][a-z0-9_]{0,47}$/;
 const TAB_RE = /^[^\[\]\*\?\/\\:]{1,100}$/;
@@ -896,9 +902,11 @@ const MAPPING_ONLY_VARS = [
   { key: 'saved_at', label: 'Saved at', type: 'text', description: 'Date and time of the save.' }
 ];
 const RESERVED_KEYS = new Set([...Formula.RESERVED, ...SYSTEM_VARS.map(s => s.key), ...MAPPING_ONLY_VARS.map(s => s.key)]);
-const DEFAULT_PREFS = { appTitle: 'MCL Despatch Forecast', rounding: 'truncate', decimals: 2, dateFormat: 'DD.MM.YYYY', historySize: 14, showResultsOnForecast: true, headline: null, stepper: 'auto', lastValues: true, copyFormat: 'whatsapp' };
+const DEFAULT_PREFS = { appTitle: 'MCL Despatch Forecast', rounding: 'truncate', decimals: 2, dateFormat: 'DD.MM.YYYY', historySize: 14, showResultsOnForecast: true, headline: null, stepper: 'auto', copyFormat: 'whatsapp' };
 /** Per-field daily-screen options. null = follow the app-wide default. */
-const DEFAULT_FIELD_UI = { buttons: null, step: null, lastValue: null, half: false, placeholder: '', warnBlank: false };
+const SHEET_TRIGGERS = { button: true, copy: false, share: false, auto: false, autoDelay: 60, newForecast: false };
+const AUTO_DELAYS = [30, 60, 120, 300];
+const DEFAULT_FIELD_UI = { buttons: null, step: null, half: false, placeholder: '', warnBlank: false };
 const TAG_COLORS = ['blue', 'green', 'amber', 'red', 'purple', 'teal', 'gray'];
 const DEFAULT_LINE_FORMAT = { prefix: '- ', capitalize: true, ensurePeriod: true };
 
@@ -947,6 +955,7 @@ function normalizeConfig(cfg) {
   cfg.meta = Object.assign({ name: 'Custom configuration', configVersion: '', description: '' }, cfg.meta || {});
   cfg.preferences = Object.assign({}, DEFAULT_PREFS, cfg.preferences || {});
   if (!['whatsapp', 'plain', 'rich'].includes(cfg.preferences.copyFormat)) cfg.preferences.copyFormat = 'whatsapp';
+  delete cfg.preferences.lastValues;
   cfg.units = cfg.units || { dimensions: [], units: [] };
   cfg.units.dimensions = A(cfg.units.dimensions); cfg.units.units = A(cfg.units.units);
   for (const k of ['compartments', 'fields', 'constants', 'calculations', 'checks', 'collections']) cfg[k] = A(cfg[k]);
@@ -956,6 +965,7 @@ function normalizeConfig(cfg) {
     if (f.type === 'select') f.options = A(f.options);
     if (f.defaultValue === undefined) f.defaultValue = f.type === 'boolean' ? false : '';
     f.ui = Object.assign({}, DEFAULT_FIELD_UI, f.ui && typeof f.ui === 'object' ? f.ui : {});
+    delete f.ui.lastValue; // the ↺ last-value chip was removed in 2.5
   });
   cfg.constants.forEach(c => { c.aliases = A(c.aliases); });
   cfg.calculations.forEach(c => { c.aliases = A(c.aliases); if (c.enabled === undefined) c.enabled = true; if (c.showInSummary === undefined) c.showInSummary = true; });
@@ -982,6 +992,11 @@ function normalizeConfig(cfg) {
   cfg.sheets.tabs = [...new Set(cfg.sheets.tabs.map(t => String(t == null ? '' : t).trim()).filter(Boolean))];
   if (!cfg.sheets.tabs.length) cfg.sheets.tabs = ['Latest'];
   cfg.sheets.cellMappings.forEach(m => { if (m.enabled === undefined) m.enabled = true; m.valueMode = ['full', 'count'].includes(m.valueMode) ? m.valueMode : 'display'; });
+  // When values are sent: button = show the Save icon; the others send on their own.
+  const tr = Object.assign({}, SHEET_TRIGGERS, cfg.sheets.triggers && typeof cfg.sheets.triggers === 'object' ? cfg.sheets.triggers : {});
+  for (const k of ['button', 'copy', 'share', 'auto', 'newForecast']) tr[k] = !!tr[k];
+  tr.autoDelay = AUTO_DELAYS.includes(Number(tr.autoDelay)) ? Number(tr.autoDelay) : SHEET_TRIGGERS.autoDelay;
+  cfg.sheets.triggers = tr;
   return cfg;
 }
 
@@ -1782,7 +1797,7 @@ function reconcileLines(old, texts) {
 }
 
 /* ---------- 13. Field display on the daily screen ---------- */
-/** The −/+ buttons, step, ↺ chip and layout of a field, with app-wide defaults applied. */
+/** The −/+ buttons, step and layout of a field, with app-wide defaults applied. */
 function fieldUi(prefs, f) {
   const u = Object.assign({}, DEFAULT_FIELD_UI, (f && f.ui) || {});
   const p = Object.assign({}, DEFAULT_PREFS, prefs || {});
@@ -1791,8 +1806,7 @@ function fieldUi(prefs, f) {
   const buttons = !num ? false : u.buttons == null ? (p.stepper === 'all' ? true : p.stepper === 'off' ? false : wholeNonNeg) : !!u.buttons;
   const dp = f.integer ? 0 : f.decimals != null ? f.decimals : p.decimals;
   const step = Number(u.step) > 0 ? Number(u.step) : f.integer ? 1 : Math.pow(10, -dp);
-  const lastValue = f.type === 'boolean' ? false : u.lastValue == null ? p.lastValues !== false : !!u.lastValue;
-  return { buttons, step, stepDp: Math.max(dp, (String(step).split('.')[1] || '').length), lastValue, half: !!u.half, placeholder: String(u.placeholder || ''), warnBlank: !!u.warnBlank };
+  return { buttons, step, stepDp: Math.max(dp, (String(step).split('.')[1] || '').length), half: !!u.half, placeholder: String(u.placeholder || ''), warnBlank: !!u.warnBlank };
 }
 
 /* ---------- 14. Text formatting ----------
@@ -1919,7 +1933,7 @@ const Markup = (() => {
   return { parse, toHtml, serialize, toWhatsApp, toPlain, toRichHtml, exportText, esc };
 })();
 
-const Engine = { APP_VERSION, Markup, buildPush, TAG_COLORS, DEFAULT_FIELD_UI, fieldUi, lineItems, linesText, tagNames, SCHEMA_VERSION, KEY_RE, TAB_RE, CELL_RE, Util, Units, Num, Formula, Template, SYSTEM_VARS, MAPPING_ONLY_VARS, RESERVED_KEYS, migrateConfig, normalizeConfig, compileConfig, computeAll, formatValue, sheetValue, parseFieldValue, formatLine, renderLines, renderSections, collectionText, activeTemplate, newDraft, ensureDraftShape, draftHasContent, findReferences, renameKeyEverywhere, allKeys, reconcileLines, headlineKeys, Migrations };
+const Engine = { APP_VERSION, Markup, buildPush, SHEET_TRIGGERS, AUTO_DELAYS, TAG_COLORS, DEFAULT_FIELD_UI, fieldUi, lineItems, linesText, tagNames, SCHEMA_VERSION, KEY_RE, TAB_RE, CELL_RE, Util, Units, Num, Formula, Template, SYSTEM_VARS, MAPPING_ONLY_VARS, RESERVED_KEYS, migrateConfig, normalizeConfig, compileConfig, computeAll, formatValue, sheetValue, parseFieldValue, formatLine, renderLines, renderSections, collectionText, activeTemplate, newDraft, ensureDraftShape, draftHasContent, findReferences, renameKeyEverywhere, allKeys, reconcileLines, headlineKeys, Migrations };
 if (typeof module !== 'undefined' && module.exports) module.exports = Engine;
 
 /* =====================================================================
@@ -1996,7 +2010,7 @@ function iconBtn(name, label, onclick, cls, attrs) {
 const buzz = ms => { try { if (navigator.vibrate) navigator.vibrate(ms || 12); } catch (e) { /* ignore */ } };
 
 /* ---------- Storage (localStorage, failure-tolerant) ---------- */
-const K = { config: 'mclfc.config', working: 'mclfc.working', cfgHistory: 'mclfc.cfgHistory', defaults: 'mclfc.defaultsCache', draft: 'mclfc.draft', history: 'mclfc.history', device: 'mclfc.device', pending: 'mclfc.pending', broken: 'mclfc.brokenConfig', setups: 'mclfc.setups', defaultSetup: 'mclfc.defaultSetup' };
+const K = { config: 'mclfc.config', working: 'mclfc.working', cfgHistory: 'mclfc.cfgHistory', defaults: 'mclfc.defaultsCache', draft: 'mclfc.draft', history: 'mclfc.history', device: 'mclfc.device', pending: 'mclfc.pending', broken: 'mclfc.brokenConfig', setups: 'mclfc.setups', defaultSetup: 'mclfc.defaultSetup', lastPush: 'mclfc.lastPush' };
 const Store = {
   ok: (() => { try { const k = '__mclfc_t'; localStorage.setItem(k, '1'); localStorage.removeItem(k); return true; } catch (e) { return false; } })(),
   get(key, fb) { try { const s = localStorage.getItem(key); return s == null ? fb : JSON.parse(s); } catch (e) { return fb; } },
@@ -2396,7 +2410,8 @@ function activateConfig(cfg) {
   const t = $('#appTitle'); if (t) t.textContent = document.title;
 }
 const saveDraftNow = () => { if (!S.draft) return; S.draft.updatedAt = new Date().toISOString(); Store.set(K.draft, S.draft); };
-const saveDraft = debounce(saveDraftNow, 350);
+/** Saves the draft shortly after a change by the user — and, when chosen, schedules the automatic save to Google Sheets. */
+const saveDraft = (() => { const d = debounce(saveDraftNow, 350); const f = () => { d(); scheduleAuto(); }; f.flush = d.flush; return f; })();
 window.addEventListener('pagehide', () => saveDraft.flush());
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveDraft.flush(); });
 
@@ -2467,7 +2482,7 @@ function updateChrome() {
 }
 const Views = {};
 /* ---------- Build number: goes up by one with every build sent out (build.sh stamps it) ---------- */
-const BUILD_NO = '6';
+const BUILD_NO = '7';
 function buildFooter() { return h('footer', { class: 'buildfoot', id: 'buildInfo' }, 'Build ' + BUILD_NO); }
 function renderToday() {
   S.live = [];
@@ -2629,9 +2644,8 @@ function dailyView() {
   const st = screenSetup();
   const setupNote = st.kind === 'default' ? '' : ' · Setup: ' + st.label;
   S.live.push(() => { savedNote.textContent = 'Saved on this phone' + (S.draft.updatedAt ? ' · ' + fmtTime(S.draft.updatedAt) : '') + setupNote; });
-  const prev = previousDraft();
   let shown = 0;
-  for (const c of cfg.compartments.filter(x => !x.parentId).sort(byOrder)) { const el = compartmentCard(c, 0, prev); if (el) { left.appendChild(el); shown++; } }
+  for (const c of cfg.compartments.filter(x => !x.parentId).sort(byOrder)) { const el = compartmentCard(c, 0); if (el) { left.appendChild(el); shown++; } }
   if (!shown) left.appendChild(h('div', { class: 'banner info' }, h('div', { class: 'bt' }, 'No input fields are showing. Tap the Customize button to show or add some.')));
   const resultsSlot = h('div'); left.appendChild(resultsSlot);
   const cols = cfg.collections.filter(c => c.enabled !== false).sort(byOrder);
@@ -2670,17 +2684,18 @@ function updateActionBar() {
   const copy = iconBtn('copy', 'Copy report', () => doCopy(copy), 'primary', { id: 'barCopy', style: { position: 'relative' } });
   if (S.report.errors.length) copy.appendChild(h('span', { class: 'warnmark', title: 'The report has problems' }));
   const share = iconBtn('share', 'Share report', doShare, '', { id: 'barShare' });
+  const sync = saveIconOn() ? syncIcon('barSync', '') : null;
   put(bar, h('button', { type: 'button', class: 'head', id: 'barHead', 'aria-label': 'Show the report', onclick: () => { const r = $('#reportCard'); if (r) r.scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
-    lines.length ? lines : h('span', { class: 'hl' }, h('span', null, 'Report'), h('b', null, '↓'))), copy, share);
+    lines.length ? lines : h('span', { class: 'hl' }, h('span', null, 'Report'), h('b', null, '↓'))), copy, share, sync);
 }
 
 /* ---------- Inputs ---------- */
-function compartmentCard(c, depth, prev) {
+function compartmentCard(c, depth) {
   if (!S.C.cmpVisible(c.id) || depth > 8) return null;
   const fields = S.config.fields.filter(f => f.compartmentId === c.id && f.enabled !== false).sort(byOrder);
-  const kids = S.config.compartments.filter(x => x.parentId === c.id).sort(byOrder).map(x => compartmentCard(x, depth + 1, prev)).filter(Boolean);
+  const kids = S.config.compartments.filter(x => x.parentId === c.id).sort(byOrder).map(x => compartmentCard(x, depth + 1)).filter(Boolean);
   if (!fields.length && !kids.length) return null;
-  const inner = [fields.length ? h('div', { class: 'fields fgrid' }, fields.map(f => fieldControl(f, prev))) : null, kids];
+  const inner = [fields.length ? h('div', { class: 'fields fgrid' }, fields.map(f => fieldControl(f))) : null, kids];
   if (depth > 0) return h('div', { class: 'nest' }, h('div', { class: 'lbl', style: { margin: '2px 0 8px' } }, c.name, c.description ? h('span', { class: 'hint', style: { display: 'block', fontWeight: 400 } }, c.description) : null), inner);
   const collapsed = S.device.collapsed[c.id] != null ? S.device.collapsed[c.id] : !!c.collapsed;
   const card = h('section', { class: 'card' + (collapsed ? ' collapsed' : ''), 'data-cmp': c.id });
@@ -2691,12 +2706,11 @@ function compartmentCard(c, depth, prev) {
   add(card, [h('div', { class: 'card-h' }, btn), h('div', { class: 'card-b' }, inner)]);
   return card;
 }
-function fieldControl(f, prev) {
+function fieldControl(f) {
   const ui = Engine.fieldUi(S.config.preferences, f);
   const raw = S.draft.values[f.id] !== undefined ? S.draft.values[f.id] : f.defaultValue;
   const id = 'in_' + f.id;
-  const last = prev && prev.values ? prev.values[f.id] : undefined;
-  let control, lastChip = null, unitInLabel = false, setVal = null;
+  let control, unitInLabel = false, setVal = null;
   if (f.type === 'number') {
     const allowNeg = f.min == null || f.min === '' || Number(f.min) < 0;
     const inp = h('input', { class: 'inp', id, type: 'text', inputmode: f.integer && !allowNeg ? 'numeric' : 'decimal', autocomplete: 'off', enterkeyhint: 'next', 'data-fid': f.id,
@@ -2737,10 +2751,8 @@ function fieldControl(f, prev) {
     control.value = raw || '';
     setVal = v => { control.value = v; setDraftValue(f.id, v); };
   }
-  if (ui.lastValue && setVal && last != null && String(last).trim() !== '' && String(last) !== String(raw == null ? '' : raw))
-    lastChip = h('button', { type: 'button', class: 'lastchip', title: `Use the value from ${fmtDate(prev.forecastDate)}`, 'aria-label': `Use last value ${last}`, onclick: () => { setVal(String(last)); buzz(8); lastChip.remove(); } }, h('span', { svg: svgIcon('history') }), String(last).length > 14 ? String(last).slice(0, 13) + '…' : String(last));
   return h('div', { class: 'field' + (ui.half ? ' half' : '') },
-    h('div', { class: 'flabel' }, h('label', { for: id }, f.label, unitInLabel && f.unit ? h('span', { class: 'u' }, ' · ' + ((S.C.units.units.get(f.unit) || {}).label || f.unit)) : null, f.required ? h('span', { class: 'muted' }, ' *') : null), lastChip),
+    h('div', { class: 'flabel' }, h('label', { for: id }, f.label, unitInLabel && f.unit ? h('span', { class: 'u' }, ' · ' + ((S.C.units.units.get(f.unit) || {}).label || f.unit)) : null, f.required ? h('span', { class: 'muted' }, ' *') : null)),
     control, f.description ? h('div', { class: 'hint' }, f.description) : null, h('div', { class: 'errtxt', 'data-err': f.id }));
 }
 function updateFieldStates() {
@@ -2939,10 +2951,11 @@ async function newForecastDialog() {
   const o = { date: _U.todayISO(), carry: false };
   const dateInp = dateBox({ value: o.date, 'aria-label': 'Forecast date' }, v => { o.date = v; });
   const ok = await dialog({ title: 'Start a new forecast?',
-    body: [h('p', { style: { marginTop: 0 } }, 'Inputs go back to their defaults and remarks to their default lines. The current draft is kept under Recent drafts, and its values show as ↺ chips you can tap to reuse.'),
+    body: [h('p', { style: { marginTop: 0 } }, 'Inputs go back to their defaults and remarks to their default lines. The current draft is kept under Recent drafts.'),
       fieldWrap('Forecast date', dateInp), F_check(o, 'carry', 'Keep the current remarks', { help: 'Copies today’s remark lines into the new forecast.' })],
     buttons: [{ label: 'Cancel', value: false }, { label: 'Start new', value: true, cls: 'primary', check: () => _U.isISODate(o.date) }] });
   if (!ok) return;
+  if (!(await saveBeforeLeavingDraft())) return;
   startNewDraft({ forecastDate: o.date, carryRemarksFrom: o.carry ? S.draft : null });
   window.scrollTo(0, 0);
   toast('New forecast started');
@@ -2963,6 +2976,7 @@ function recentDraftsSheet() {
         h('div', { class: 'main' }, h('b', null, 'Forecast for ' + fmtDate(d.forecastDate)), h('span', { class: 'sub' }, draftSummary(d)), h('span', { class: 'sub' }, `Last edited ${fmtTime(d.updatedAt)}${(d.snapshots || []).some(s => s.state === 'confirmed') ? ' · saved to Sheets' : ''}`)),
         h('div', { class: 'tools' }, h('button', { type: 'button', class: 'btn sm', onclick: async () => {
           if (!(await confirmDialog('Restore this draft?', `The current draft (for ${fmtDate(S.draft.forecastDate)}) will be moved to Recent drafts.`, 'Restore'))) return;
+          if (!(await saveBeforeLeavingDraft(true))) return;
           saveDraft.flush();
           Store.set(K.history, Store.get(K.history, []).filter(x => x.id !== d.id));
           archiveDraft(S.draft);
@@ -2996,6 +3010,7 @@ function reportCard() {
     put(tools,
       copyB = iconBtn('copy', 'Copy report', () => doCopy(copyB), 'ghost', { id: 'copyBtn' }),
       iconBtn('share', 'Share report', doShare, 'ghost', { id: 'shareBtn' }),
+      saveIconOn() ? syncIcon('syncIcon', 'ghost') : null,
       S.editingReport ? iconBtn('check', 'Done editing', stopEdit, 'on', { id: 'editDoneBtn' }) : iconBtn('edit', 'Edit today’s report', startEdit, 'ghost', { id: 'editBtn' }));
   };
   S.live.push(() => {
@@ -3010,6 +3025,8 @@ function reportCard() {
       h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn sm', onclick: compareSheet }, icon('compare'), 'Compare'), h('button', { type: 'button', class: 'btn sm', onclick: resetToGenerated }, 'Use generated'),
         h('button', { type: 'button', class: 'btn sm', onclick: () => { S.draft.report.editedBase = S.report.text; saveDraft(); runLive(); } }, 'Keep mine')))) : null);
     drawSheets(sheetsBox);
+    const si = $('#syncIcon');
+    if (si && S.config.sheets.enabled) { const st = sheetState(); si.dataset.st = st.cls; si.title = 'Save to Google Sheets — ' + st.text; si.setAttribute('aria-label', si.title); si.disabled = !!S.syncing; }
   });
   renderContent();
   return h('section', { class: 'card', id: 'reportCard' },
@@ -3020,32 +3037,46 @@ function drawSheets(box) {
   const sh = S.config.sheets;
   if (!sh.enabled) { put(box); return; }
   const saves = S.draft.snapshots || [];
-  const last = saves[0];
+  const last = saves[0], st = sheetState(), tr = sh.triggers;
   const n = sh.cellMappings.filter(m => m.enabled !== false).length, tabs = [...new Set(sh.cellMappings.filter(m => m.enabled !== false).map(m => m.tab))];
-  put(box, h('div', { style: { borderTop: '1px solid var(--line)', marginTop: '14px', paddingTop: '12px' } },
-    h('div', { class: 'row nowrap' }, h('button', { type: 'button', class: 'btn primary grow', id: 'syncBtn', disabled: S.syncing, onclick: saveToSheets }, icon('cloud'), S.syncing ? 'Saving…' : 'Save to Google Sheets'),
-      sh.spreadsheetUrl ? h('a', { class: 'btn', href: sh.spreadsheetUrl, target: '_blank', rel: 'noopener' }, 'Open') : null),
-    last ? h('div', { class: 'list', style: { marginTop: '8px' } }, saveRow(last)) : h('div', { class: 'hint' }, `Writes ${n} value${n === 1 ? '' : 's'} into ${tabs.join(', ') || 'your sheet'}. Saving again overwrites the same cells.`),
-    saves.length > 1 ? h('details', { class: 'more' }, h('summary', null, `Earlier saves (${saves.length - 1})`), h('div', { class: 'list' }, saves.slice(1).map(saveRow))) : null));
+  const when = [tr.copy && 'copy', tr.share && 'share', tr.auto && 'a while after changes', tr.newForecast && 'before a new forecast'].filter(Boolean);
+  const how = when.length ? `Saves automatically on ${when.join(', ').replace(/^copy, share/, 'copy or share')}${tr.button ? ', or tap ☁' : ''}.` : tr.button ? 'Tap ☁ to save.' : 'No saving is switched on (Settings › Sheets › Setup).';
+  put(box, h('div', { id: 'sheetsBox', style: { borderTop: '1px solid var(--line)', marginTop: '14px', paddingTop: '12px' } },
+    h('div', { class: 'row nowrap' }, h('div', { class: 'grow sheetstate', 'data-st': st.cls }, h('span', { class: 'sdot' }), h('span', null, st.text)),
+      sh.spreadsheetUrl ? h('a', { class: 'btn sm', href: sh.spreadsheetUrl, target: '_blank', rel: 'noopener' }, 'Open sheet') : null),
+    h('div', { class: 'hint' }, `${how} Writes ${n} value${n === 1 ? '' : 's'} into ${tabs.join(', ') || 'your sheet'}.`),
+    last && last.state !== 'confirmed' ? h('div', { class: 'list', style: { marginTop: '8px' } }, saveRow(last)) : null,
+    saves.length > (last && last.state !== 'confirmed' ? 1 : 0) ? h('details', { class: 'more' }, h('summary', null, last && last.state !== 'confirmed' ? `Earlier saves (${saves.length - 1})` : `Saves (${saves.length})`), h('div', { class: 'list' }, saves.slice(last && last.state !== 'confirmed' ? 1 : 0).map(saveRow))) : null));
 }
 async function checkErrorsBefore(action) {
   if (!S.report.errors.length) return true;
   return confirmDialog('The report has problems', `Some values could not be calculated and are marked ⚠. ${action} anyway?`, action + ' anyway');
 }
-async function doCopy(btn) {
+async function doCopy(btn, via) {
   if (!(await checkErrorsBefore('Copy'))) return;
   const fmt = copyFormat();
-  if (await copyFormatted(finalReport().trim(), fmt)) { buzz(15); flashDone(btn && btn.tagName ? btn : $('#barCopy'), 'copy'); toast(`Copied ${COPY_FORMATS[fmt] || ''} — ready to paste`); }
-  else toast('Copy failed — select the text and copy it manually');
+  if (await copyFormatted(finalReport().trim(), fmt)) {
+    buzz(15); flashDone(btn && btn.tagName ? btn : $('#barCopy'), 'copy');
+    const reason = via === 'share' && trig('share') ? 'share' : trig('copy') ? 'copy' : null;
+    const need = reason && pushNeeded();
+    toast(`Copied ${COPY_FORMATS[fmt] || ''}` + (need ? ' · saving to Google Sheets…' : reason ? ' · already in Google Sheets' : ' — ready to paste'));
+    if (need) autoPush(reason);
+  } else toast('Copy failed — select the text and copy it manually');
 }
 async function doShare() {
   if (!(await checkErrorsBefore('Share'))) return;
   const report = finalReport().trim(), text = Engine.Markup.exportText(report, copyFormat() === 'plain' ? 'plain' : 'whatsapp');
-  if (navigator.share) { try { await navigator.share({ text }); } catch (e) { if (e && e.name !== 'AbortError') toast('Sharing failed: ' + e.message); } return; }
+  if (navigator.share) {
+    const sharing = navigator.share({ text }); // first, while the tap still counts
+    if (trig('share') && pushNeeded()) autoPush('share');
+    try { await sharing; } catch (e) { if (e && e.name !== 'AbortError') toast('Sharing failed: ' + e.message); }
+    return;
+  }
   // This browser has no share sheet (some desktop browsers): offer what it can do.
   const v = await actionSheet('Share the report', [{ label: 'Email', value: 'mail' }, { label: 'Copy to clipboard', value: 'copy' }]);
+  if (v === 'mail' && trig('share') && pushNeeded()) autoPush('share');
   if (v === 'mail') location.href = 'mailto:?subject=' + encodeURIComponent('Despatch forecast ' + fmtDate(S.draft.forecastDate)) + '&body=' + encodeURIComponent(Engine.Markup.toPlain(report));
-  else if (v === 'copy') doCopy();
+  else if (v === 'copy') doCopy(null, 'share');
 }
 async function resetToGenerated() {
   if (!(await confirmDialog('Go back to the generated report?', 'Your manual edits will be discarded.', 'Discard edits', true))) return;
@@ -3167,7 +3198,6 @@ function fieldEditRow(f, sibs) {
       { label: 'Stop pre-filling', hidden: !pre, run: () => { f.defaultValue = f.type === 'boolean' ? false : ''; structural(); } },
       { label: ui.buttons ? 'Hide the −/+ buttons' : 'Show −/+ buttons', hidden: f.type !== 'number', run: () => { f.ui = Object.assign({}, f.ui, { buttons: !ui.buttons }); structural(); } },
       { label: ui.half ? 'Full width' : 'Half width (two side by side)', hidden: f.type === 'boolean', run: () => { f.ui = Object.assign({}, f.ui, { half: !ui.half }); structural(); } },
-      { label: ui.lastValue ? 'Hide the ↺ last value' : 'Show the ↺ last value', hidden: f.type === 'boolean', run: () => { f.ui = Object.assign({}, f.ui, { lastValue: !ui.lastValue }); structural(); } },
       { label: 'All settings for this field…', run: () => editField(S.working.fields.find(x => x.id === f.id)) },
       { label: 'Delete field…', danger: true, run: () => deleteField(f) }])));
 }
@@ -3259,7 +3289,7 @@ const Sync = {
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const t = setTimeout(() => ctrl && ctrl.abort(), ms || 30000);
     try {
-      const r = await fetch(Sync.endpoint(), { method: 'POST', body: JSON.stringify(payload), redirect: 'follow', signal: ctrl ? ctrl.signal : undefined });
+      const r = await fetch(Sync.endpoint(), { method: 'POST', body: JSON.stringify(payload), redirect: 'follow', keepalive: document.visibilityState === 'hidden', signal: ctrl ? ctrl.signal : undefined });
       const txt = await r.text();
       let j = null; try { j = JSON.parse(txt); } catch (e) { /* not JSON */ }
       if (!j) return { state: 'unreadable', detail: `Unexpected reply from Google (HTTP ${r.status})` + (/<html/i.test(txt) ? ' — check the Web App is deployed with access “Anyone” and the URL ends in /exec' : '') };
@@ -3268,7 +3298,7 @@ const Sync = {
       return { state: 'network', detail: e.name === 'AbortError' ? 'No reply within 30 seconds' : 'The browser could not read the reply (' + e.message + ')' };
     } finally { clearTimeout(t); }
   },
-  async postNoCors(payload) { try { await fetch(Sync.endpoint(), { method: 'POST', mode: 'no-cors', body: JSON.stringify(payload) }); return true; } catch (e) { return false; } },
+  async postNoCors(payload) { try { await fetch(Sync.endpoint(), { method: 'POST', mode: 'no-cors', keepalive: document.visibilityState === 'hidden', body: JSON.stringify(payload) }); return true; } catch (e) { return false; } },
   jsonp(params, ms) {
     return new Promise((resolve, reject) => {
       const cb = '__mclfc_cb_' + Math.random().toString(36).slice(2);
@@ -3290,15 +3320,93 @@ const Sync = {
   }
 };
 const saveId = s => s.requestId || s.reportId;
+const TRIGGER_NOTE = { copy: 'on copy', share: 'on share', auto: 'automatic', newForecast: 'before a new forecast' };
 function saveRow(s) {
   const map = { confirmed: ['ok', 'Saved'], unconfirmed: ['warn', 'Not confirmed'], failed: ['err', 'Failed'], sending: ['blue', 'Sending…'] };
   const [cls, label] = map[s.state] || ['', s.state];
   const canRetry = (s.state === 'failed' || s.state === 'unconfirmed') && !!Sync.pending.get(saveId(s));
-  return h('div', { class: 'item' }, h('div', { class: 'main' }, h('span', { class: 'sub' }, h('span', { class: 'badge ' + cls }, label), ' ', fmtTime(s.savedAt)), s.message ? h('span', { class: 'sub' }, s.message) : null),
+  return h('div', { class: 'item' }, h('div', { class: 'main' }, h('span', { class: 'sub' }, h('span', { class: 'badge ' + cls }, label), ' ', fmtTime(s.savedAt), TRIGGER_NOTE[s.trigger] ? ' · ' + TRIGGER_NOTE[s.trigger] : ''), s.message ? h('span', { class: 'sub' }, s.message) : null),
     h('div', { class: 'tools' },
       s.state === 'unconfirmed' ? h('button', { type: 'button', class: 'btn sm', disabled: S.syncing, onclick: () => verifySave(s) }, 'Check') : null,
       canRetry ? h('button', { type: 'button', class: 'btn sm', disabled: S.syncing, onclick: () => sendSave(s, Sync.pending.get(saveId(s))) }, 'Retry') : null));
 }
+
+/* ---------- When to save: the ☁ icon and the automatic moments (Settings › Sheets › Setup) ---------- */
+const sheetsReady = () => { const sh = S.config.sheets; return !!(sh.enabled && Sync.endpoint() && sh.cellMappings.some(m => m.enabled !== false)); };
+const trig = k => sheetsReady() && !!(S.config.sheets.triggers || {})[k];
+const saveIconOn = () => !!(S.config.sheets.enabled && (S.config.sheets.triggers || {}).button);
+const currentPush = () => Engine.buildPush(S.C, S.draft, S.comp, finalReport());
+/** What this phone last saw confirmed in the sheet (across drafts: the cells are the same ones every day). */
+const lastPush = () => Store.get(K.lastPush, null);
+function markConfirmed(entry) {
+  entry.state = 'confirmed';
+  const lp = lastPush();
+  if (!lp || !lp.at || String(entry.savedAt) >= String(lp.at)) Store.set(K.lastPush, { hash: entry.hash, at: entry.savedAt });
+}
+/** True when the sheet may not have today's values yet. */
+function pushNeeded() { try { const lp = lastPush(); return !lp || lp.hash !== currentPush().contentHash; } catch (e) { return true; } }
+function sheetState() {
+  if (S.syncing) return { cls: 'busy', text: 'Saving to Google Sheets…' };
+  const last = (S.draft.snapshots || [])[0];
+  if (!pushNeeded()) { const lp = lastPush(); return { cls: 'ok', text: 'In Google Sheets' + (lp && lp.at ? ' · saved ' + fmtTime(lp.at) : '') }; }
+  if (last && (last.state === 'failed' || last.state === 'unconfirmed')) return { cls: 'err', text: last.state === 'failed' ? 'The last save failed' : 'The last save is not confirmed yet' };
+  const conf = (S.draft.snapshots || []).find(x => x.state === 'confirmed');
+  return { cls: 'due', text: conf ? `Changed since the last save (${fmtTime(conf.savedAt)})` : 'Not saved to Google Sheets yet' };
+}
+function syncIcon(id, cls) {
+  const st = sheetState();
+  const b = iconBtn('cloud', 'Save to Google Sheets — ' + st.text, saveToSheets, cls + ' sync', { id, 'data-st': st.cls, disabled: S.syncing });
+  return b;
+}
+function addSaveEntry(push, trigger, state, message) {
+  const entry = { requestId: push.requestId, savedAt: push.savedAt, hash: push.contentHash, state: state || 'sending', message: message || '', trigger: trigger || null };
+  S.draft.snapshots.unshift(entry);
+  S.draft.snapshots.splice(10);
+  Sync.pending.put(entry.requestId, push.payload);
+  saveDraftNow();
+  return entry;
+}
+/** Saves without asking, for the automatic moments. Runs one at a time; resolves true when the sheet has these values. */
+function autoPush(reason) {
+  const run = () => doAutoPush(reason).catch(e => { console.error(e); return false; });
+  S.pushChain = (S.pushChain || Promise.resolve(true)).then(run, run);
+  return S.pushChain;
+}
+async function doAutoPush(reason) {
+  if (!trig(reason)) return true;
+  if (S.editMode && reason === 'auto') { scheduleAuto(); return true; }
+  for (let i = 0; S.syncing && i < 240; i++) await new Promise(r => setTimeout(r, 250)); // a tapped save is still running
+  if (reason === 'auto' && !Engine.draftHasContent(S.draft, S.config)) return true;
+  if (!pushNeeded()) return true;
+  const push = currentPush();
+  if (navigator.onLine === false) {
+    addSaveEntry(push, reason, 'failed', 'You were offline, so nothing was sent. It is sent again when you are back online — or tap Retry.');
+    S.retryOnline = reason; runLive();
+    if (reason !== 'auto') toast('Not saved to Google Sheets — you are offline');
+    return false;
+  }
+  const entry = addSaveEntry(push, reason);
+  await sendSave(entry, push.payload, { quiet: reason === 'auto' });
+  return entry.state === 'confirmed';
+}
+let autoTimer = null, autoFor = null;
+/** Called on every change to the draft: (re)starts the wait before an automatic save. */
+function scheduleAuto() {
+  if (!S.config || !trig('auto')) return;
+  clearTimeout(autoTimer); autoFor = S.draft && S.draft.id;
+  autoTimer = setTimeout(() => { autoTimer = null; if (S.draft && S.draft.id === autoFor) autoPush('auto'); }, Math.max(0.2, Number(S.config.sheets.triggers.autoDelay) || 60) * 1000);
+}
+/** Before this draft is put away: send a pending automatic save, and save it if “before a new forecast” is on. */
+async function saveBeforeLeavingDraft(restoring) {
+  if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; await autoPush('auto'); }
+  if (restoring || !trig('newForecast') || !Engine.draftHasContent(S.draft, S.config) || !pushNeeded()) return true;
+  toast('Saving this forecast to Google Sheets first…');
+  if (await autoPush('newForecast')) return true;
+  return confirmDialog('Not saved to Google Sheets', 'This forecast could not be saved. It stays under Recent drafts, where you can retry it. Start the new forecast anyway?', 'Start anyway');
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && autoTimer) { clearTimeout(autoTimer); autoTimer = null; autoPush('auto'); } });
+window.addEventListener('online', () => { const r = S.retryOnline; S.retryOnline = null; if (r && S.config) autoPush(r); });
+
 async function saveToSheets() {
   if (S.syncing) return;
   const sh = S.config.sheets;
@@ -3306,18 +3414,13 @@ async function saveToSheets() {
   if (!sh.cellMappings.some(m => m.enabled !== false)) return alertDialog('Nothing to save', 'Choose which values go to which tab and cell in Settings › Sheets › Cell mappings.');
   if (navigator.onLine === false) return alertDialog('You are offline', 'Nothing was sent. Connect to the internet and try again — your draft is safe on this device.');
   if (!(await checkErrorsBefore('Save'))) return;
-  const push = Engine.buildPush(S.C, S.draft, S.comp, finalReport());
-  const same = (S.draft.snapshots || []).find(x => x.state === 'confirmed' && x.hash === push.contentHash);
-  if (same && !(await confirmDialog('Nothing has changed', `These values were already saved at ${fmtTime(same.savedAt)}. Write them again?`, 'Save again'))) return;
+  const push = currentPush();
+  const lp = lastPush();
+  if (lp && lp.hash === push.contentHash && !(await confirmDialog('Nothing has changed', `These values are already in the sheet (saved ${fmtTime(lp.at)}). Write them again?`, 'Save again'))) return;
   if (push.skipped.length && !(await confirmDialog('Some cells will not be written', h('div', null, 'These values have errors, so their cells are left as they are:', h('ul', null, push.skipped.map(x => h('li', null, `${x.tab}!${x.cell} (${x.key}) — ${x.reason}`)))), 'Save anyway'))) return;
-  const entry = { requestId: push.requestId, savedAt: push.savedAt, hash: push.contentHash, state: 'sending', message: '' };
-  S.draft.snapshots.unshift(entry);
-  S.draft.snapshots.splice(10);
-  Sync.pending.put(entry.requestId, push.payload);
-  saveDraftNow();
-  await sendSave(entry, push.payload);
+  await sendSave(addSaveEntry(push, null), push.payload);
 }
-async function sendSave(entry, payload) {
+async function sendSave(entry, payload, opts) {
   if (S.syncing || !payload) return;
   S.syncing = true; entry.state = 'sending'; entry.message = ''; runLive();
   payload = Object.assign({}, payload, { accessKey: S.device.accessKey || undefined });
@@ -3336,17 +3439,19 @@ async function sendSave(entry, payload) {
     const tabs = _U.arr(w.tabs);
     entry.message = res.verified ? 'Confirmed by the script.' : res.reply.duplicate ? 'Already saved earlier — nothing written twice.'
       : `${w.cells || 0} cell${w.cells === 1 ? '' : 's'} written${tabs.length ? ' in ' + tabs.join(', ') : ''}.`;
+    markConfirmed(entry);
     Sync.pending.del(saveId(entry));
   } else entry.message = (res.detail || '') + (res.reply && res.reply.code === 'BAD_ACTION' ? ' — paste the new Code.gs into Apps Script and deploy a new version.' : '');
   S.syncing = false; saveDraftNow(); runLive();
-  toast(entry.state === 'confirmed' ? 'Saved to Google Sheets' : entry.state === 'failed' ? 'Google Sheets refused the save' : 'Save not confirmed — see details');
+  if (entry.state === 'confirmed' && opts && opts.quiet) return;
+  toast(entry.state === 'confirmed' ? 'Saved to Google Sheets' : entry.state === 'failed' ? 'Google Sheets refused the save' : 'Save to Google Sheets not confirmed — see the report card');
 }
 async function verifySave(entry) {
   if (S.syncing) return;
   S.syncing = true; runLive();
   try {
     const st = await Sync.jsonp({ action: 'status', requestId: saveId(entry) });
-    if (st && st.ok && st.found) { entry.state = 'confirmed'; entry.message = 'Confirmed by the script.'; Sync.pending.del(saveId(entry)); toast('Saved in the sheet'); }
+    if (st && st.ok && st.found) { markConfirmed(entry); entry.message = 'Confirmed by the script.'; Sync.pending.del(saveId(entry)); toast('Saved in the sheet'); }
     else { entry.message = 'The script has no record of it. Use Retry to send it again.'; toast('Not found — use Retry'); }
   } catch (e) { entry.message = 'Could not check: ' + e.message; toast('Could not reach Google'); }
   S.syncing = false; saveDraftNow(); runLive();
@@ -3692,19 +3797,18 @@ function editField(item, compartmentId) {
     },
     onDelete: item ? () => deleteField(item) : null });
 }
-/** How the field looks and behaves on the daily screen (−/+ buttons, ↺ chip, width, hint, blank warning). */
+/** How the field looks and behaves on the daily screen (−/+ buttons, width, hint, blank warning). */
 function fieldUiControls(o) {
   o.ui = Object.assign({}, Engine.DEFAULT_FIELD_UI, o.ui || {});
   const box = h('div');
   const tri = (k, label, onLabel, offLabel, defaultOn, help) => F_select({ get v() { return o.ui[k] == null ? '' : String(o.ui[k]); }, set v(x) { o.ui[k] = x === '' ? null : x === 'true'; } }, 'v', label,
     [['', `App default (${defaultOn ? onLabel.toLowerCase() : offLabel.toLowerCase()})`], ['true', onLabel], ['false', offLabel]], { help, onChange: draw });
   function draw() {
-    const prefs = S.working.preferences, auto = Engine.fieldUi(prefs, Object.assign({}, o, { ui: Object.assign({}, o.ui, { buttons: null, lastValue: null }) }));
+    const prefs = S.working.preferences, auto = Engine.fieldUi(prefs, Object.assign({}, o, { ui: Object.assign({}, o.ui, { buttons: null }) }));
     const eff = Engine.fieldUi(prefs, o);
     put(box, h('div', { class: 'lbl', style: { marginTop: '6px' } }, 'On the daily screen'),
       o.type === 'number' ? h('div', { class: 'fields' }, tri('buttons', '−/+ buttons', 'Show', 'Hide', auto.buttons, 'Tap to count up or down.'),
         eff.buttons ? F_num(o.ui, 'step', 'Each tap changes it by', { nullable: true, placeholder: String(auto.step), help: 'Blank = ' + auto.step + '.' }) : null) : null,
-      o.type !== 'boolean' ? tri('lastValue', '↺ Last forecast’s value', 'Show', 'Hide', auto.lastValue, 'A small chip beside the name; tap it to reuse that value.') : null,
       o.type !== 'boolean' ? F_check(o.ui, 'half', 'Half width', { help: 'Two half-width fields sit side by side, even on a phone.' }) : null,
       o.type !== 'boolean' ? F_text(o.ui, 'placeholder', 'Hint inside the box', { placeholder: o.type === 'number' && o.emptyValue != null && o.emptyValue !== '' ? String(o.emptyValue) : 'none' }) : null,
       o.type !== 'boolean' ? F_check(o.ui, 'warnBlank', 'Warn if left blank', { help: 'Shows a warning under Results until it is filled in. The report is still made.' }) : null);
@@ -4129,16 +4233,34 @@ function templateTokenDialog(v) {
 /* ---------- Google Sheets ---------- */
 SettingsPages['sheets:setup'] = () => {
   const out = h('div');
-  return h('div', null, intro('“Save to Google Sheets” (under the report) writes the values you chose in Cell mappings into these tabs. Saving again overwrites the same cells.'),
+  return h('div', null, intro('Saving writes the values you chose in Cell mappings into these tabs — when you tap the ☁ Save icon, or at the moments you pick under “When to save”. Saving again overwrites the same cells.'),
     inlineForm({ note: 'Google Sheets setup', get: cfg => cfg.sheets, set: (cfg, v) => { cfg.sheets = v; },
       prepare: o => { o.accessKey = S.device.accessKey || ''; }, finish: o => { S.device.accessKey = String(o.accessKey || '').trim(); saveDevice(); delete o.accessKey; },
       build: o => [F_check(o, 'enabled', 'Save to Google Sheets'),
         F_text(o, 'endpoint', 'Apps Script Web App URL', { mono: true, placeholder: 'https://script.google.com/macros/s/…/exec', help: 'Apps Script › Deploy › Manage deployments › Web app URL.' }),
         F_text(o, 'spreadsheetUrl', 'Google Sheet link', { mono: true, placeholder: 'https://docs.google.com/spreadsheets/d/…', help: 'Opens the sheet from the “Open” button under the report.' }),
-        tabsEditor(o),
+        tabsEditor(o), triggersEditor(o),
         h('button', { type: 'button', class: 'btn', style: { marginTop: '8px' }, onclick: () => testConnection(String(o.endpoint || '').trim(), String(o.accessKey || '').trim(), out, o.tabs) }, 'Test connection'), out,
         moreOptions(F_text(o, 'accessKey', 'Access key (this phone only)', { mono: true, help: 'Only if ACCESS_KEY is set in the script. Kept in this browser only, never in settings.json.' }))] }));
 };
+/** When values go to the sheet: the ☁ Save icon and/or automatic moments. Saved with the Setup form. */
+function triggersEditor(o) {
+  const t = o.triggers;
+  const delay = h('div', { class: 'trigdelay' }), warn = h('div');
+  const upd = () => {
+    put(delay, t.auto ? F_select(t, 'autoDelay', 'Wait after the last change', Engine.AUTO_DELAYS.map(n => [String(n), n < 60 ? `${n} seconds` : n === 60 ? '1 minute' : `${n / 60} minutes`]), { parse: Number }) : null);
+    put(warn, ['button', 'copy', 'share', 'auto', 'newForecast'].some(k => t[k]) ? null : h('div', { class: 'status warn' }, 'Nothing will be saved — turn on at least one.'));
+  };
+  const chk = (k, label, help) => { const el = F_check(t, k, label, { help, onChange: upd }); el.dataset.trigger = k; return el; };
+  upd();
+  return h('div', { class: 'trigbox', id: 'triggerList' }, h('div', { class: 'lbl' }, 'When to save'),
+    chk('button', 'Save button (☁ icon)', 'Beside Copy and Share — on the report and in the bottom bar. Saves when you tap it.'),
+    chk('copy', 'When the report is copied', 'Copying means the report is final, so its values go to the sheet as well.'),
+    chk('share', 'When the report is shared', 'Saving starts as the share sheet opens.'),
+    chk('auto', 'Automatically after changes', 'Saves once you stop changing things for a while.'), delay,
+    chk('newForecast', 'Before starting a new forecast', 'Saves the current forecast first, so the sheet keeps its final values.'),
+    warn, h('div', { class: 'hint' }, 'Values already in the sheet are not sent again. Automatic saves leave cells whose value has an error (⚠) as they are.'));
+}
 /** The tab names, edited inside the Setup form (saved with its Save button). Renaming moves the tab’s cell mappings. */
 function tabsEditor(o) {
   const box = h('div', { class: 'field' });
@@ -4293,7 +4415,6 @@ SettingsPages['general:display'] = () => h('div', null,
         F_text(p, 'dateFormat', 'Date format', { mono: true, onChange: upd, help: 'DD, D, MM, M, MMM, YYYY, YY, ddd. Default DD.MM.YYYY.' }), sample,
         F_check(p, 'showResultsOnForecast', 'Show the Results card', { defaultOn: true }),
         F_select(p, 'stepper', '−/+ buttons on number fields', [['auto', 'On whole-number fields that cannot go below 0 (rakes)'], ['all', 'On every number field'], ['off', 'Off']], { help: 'A field can override this in its own settings.' }),
-        F_check(p, 'lastValues', 'Show the last forecast’s value (↺) beside fields', { defaultOn: true }),
         F_text(p, 'appTitle', 'App title'), F_num(p, 'historySize', 'Recent drafts kept on this phone', { int: true })];
     } }));
 SettingsPages['general:history'] = () => {
