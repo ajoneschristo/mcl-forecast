@@ -956,7 +956,7 @@ function normalizeConfig(cfg) {
   cfg.preferences = Object.assign({}, DEFAULT_PREFS, cfg.preferences || {});
   if (!['whatsapp', 'plain', 'rich'].includes(cfg.preferences.copyFormat)) cfg.preferences.copyFormat = 'whatsapp';
   delete cfg.preferences.lastValues;
-  if (!['notice', 'clear', 'ask'].includes(cfg.preferences.reopen)) cfg.preferences.reopen = 'notice';
+  if (!['notice', 'clear', 'clearQuiet', 'ask'].includes(cfg.preferences.reopen)) cfg.preferences.reopen = 'notice';
   cfg.units = cfg.units || { dimensions: [], units: [] };
   cfg.units.dimensions = A(cfg.units.dimensions); cfg.units.units = A(cfg.units.units);
   for (const k of ['compartments', 'fields', 'constants', 'calculations', 'checks', 'collections']) cfg[k] = A(cfg[k]);
@@ -2483,7 +2483,7 @@ function updateChrome() {
 }
 const Views = {};
 /* ---------- Build number: goes up by one with every build sent out (build.sh stamps it) ---------- */
-const BUILD_NO = '8';
+const BUILD_NO = '9';
 function buildFooter() { return h('footer', { class: 'buildfoot', id: 'buildInfo' }, 'Build ' + BUILD_NO); }
 function renderToday() {
   S.live = [];
@@ -2973,7 +2973,7 @@ function reopenKind() {
 async function afterReopen() {
   if (!Engine.draftHasContent(S.draft, S.config) || reopenKind() === 'restored') return;
   const mode = S.config.preferences.reopen || 'notice';
-  if (mode === 'clear') return startFresh();
+  if (mode === 'clear' || mode === 'clearQuiet') return startFresh({ quiet: mode === 'clearQuiet' });
   if (mode === 'ask') {
     const v = await dialog({ title: 'Continue this forecast?', body: `${filledText(S.draft)} entered ${whenText(S.draft.updatedAt || S.draft.createdAt)} (forecast for ${_U.formatDate(S.draft.forecastDate, 'DD-MMM-YYYY')}) ${filledCount(S.draft) === 1 ? 'is' : 'are'} still here.`,
       buttons: [{ label: 'Start fresh', value: 'fresh' }, { label: 'Continue', value: 'keep', cls: 'primary' }] });
@@ -2982,13 +2982,13 @@ async function afterReopen() {
   }
   S.reopenNote = true; renderToday();
 }
-/** Puts the current values away in Recent drafts and starts a blank forecast, with an Undo. */
-function startFresh() {
+/** Puts the current values away in Recent drafts and starts a blank forecast — with an Undo notice unless quiet. */
+function startFresh(opts) {
   const old = S.draft, today = _U.todayISO();
   const when = whenText(old.updatedAt || old.createdAt);
   S.reopenNote = false;
   startNewDraft(old.forecastDate && old.forecastDate >= today ? { forecastDate: old.forecastDate } : undefined);
-  S.freshUndo = { id: old.id, when };
+  S.freshUndo = opts && opts.quiet ? null : { id: old.id, when };
   renderToday();
 }
 function undoFresh() {
@@ -4476,7 +4476,7 @@ SettingsPages['general:display'] = () => h('div', null,
         F_text(p, 'dateFormat', 'Date format', { mono: true, onChange: upd, help: 'DD, D, MM, M, MMM, YYYY, YY, ddd. Default DD.MM.YYYY.' }), sample,
         F_check(p, 'showResultsOnForecast', 'Show the Results card', { defaultOn: true }),
         F_select(p, 'stepper', '−/+ buttons on number fields', [['auto', 'On whole-number fields that cannot go below 0 (rakes)'], ['all', 'On every number field'], ['off', 'Off']], { help: 'A field can override this in its own settings.' }),
-        F_select(p, 'reopen', 'When the page is reopened with values in it', [['notice', 'Keep them, and say so (with a Start fresh button)'], ['clear', 'Start fresh (earlier values go to Recent drafts, with Undo)'], ['ask', 'Ask whether to continue or start fresh']],
+        F_select(p, 'reopen', 'When the page is reopened with values in it', [['notice', 'Keep them, and say so (with a Start fresh button)'], ['clear', 'Start fresh (earlier values go to Recent drafts, with Undo)'], ['clearQuiet', 'Start fresh, no notice (earlier values still go to Recent drafts)'], ['ask', 'Ask whether to continue or start fresh']],
           { help: 'Applies when you refresh or open the page again. If the phone reloads the page by itself — for example after you switch to WhatsApp — your values are always kept, as far as the browser can tell.' }),
         F_text(p, 'appTitle', 'App title'), F_num(p, 'historySize', 'Recent drafts kept on this phone', { int: true })];
     } }));
