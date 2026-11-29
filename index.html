@@ -314,6 +314,7 @@ body.kb .toast,body.editing .toast{bottom:16px}
 .status{padding:10px 12px;border-radius:10px;font-size:.9rem;margin-top:8px;border:1px solid var(--line);background:var(--soft)}
 .status.ok{background:var(--ok-bg);border-color:var(--ok-bd)}
 .status.err{background:var(--err-bg);border-color:var(--err-bd)}
+.status.warn{background:var(--warn-bg);border-color:var(--warn-bd)}
 .caret{background:rgba(240,113,103,.35);border-bottom:2px solid var(--danger)}
 .codeline{font-family:var(--mono);font-size:.85rem;white-space:pre-wrap;word-break:break-all;background:var(--field);border:1px solid var(--line);border-radius:8px;padding:6px 8px;margin-top:6px}
 .tbl{width:100%;border-collapse:collapse;font-size:.88rem}
@@ -376,7 +377,7 @@ details.more[open] > summary::before{content:"▾ "}
              7 Calculation · 8 Collections · 9 Templates · 10 Drafts ·
              11 Snapshot payloads · 12 Reference tools · 13 Field display
    ===================================================================== */
-const APP_VERSION = '2.2.1';
+const APP_VERSION = '2.3.0';
 const SCHEMA_VERSION = 2;
 const KEY_RE = /^[a-z][a-z0-9_]{0,47}$/;
 const TAB_RE = /^[^\[\]\*\?\/\\:]{1,100}$/;
@@ -870,9 +871,8 @@ const SYSTEM_VARS = [
   { key: 'now_time', label: 'Current time', type: 'text', description: 'Device time when the report is generated (HH:MM).' }
 ];
 const MAPPING_ONLY_VARS = [
-  { key: 'report_id', label: 'Snapshot ID', type: 'text', description: 'ID of the snapshot being saved.' },
   { key: 'report_text', label: 'Final report text', type: 'text', description: 'Report as copied/shared (edited version if edited).' },
-  { key: 'saved_at', label: 'Saved at', type: 'text', description: 'Date-time of the snapshot.' }
+  { key: 'saved_at', label: 'Saved at', type: 'text', description: 'Date and time of the save.' }
 ];
 const RESERVED_KEYS = new Set([...Formula.RESERVED, ...SYSTEM_VARS.map(s => s.key), ...MAPPING_ONLY_VARS.map(s => s.key)]);
 const DEFAULT_PREFS = { appTitle: 'MCL Despatch Forecast', rounding: 'truncate', decimals: 2, dateFormat: 'DD.MM.YYYY', historySize: 14, showResultsOnForecast: true, headline: null, stepper: 'auto', lastValues: true };
@@ -952,9 +952,13 @@ function normalizeConfig(cfg) {
   cfg.report.templates = A(cfg.report.templates);
   cfg.report.templates.forEach(t => { if (typeof t.text !== 'string') t.text = ''; });
   if (!cfg.report.activeTemplateId && cfg.report.templates[0]) cfg.report.activeTemplateId = cfg.report.templates[0].id;
-  cfg.sheets = Object.assign({ enabled: false, endpoint: '', spreadsheetUrl: '', writeSnapshotValues: true }, cfg.sheets || {});
-  cfg.sheets.tabs = Object.assign({ snapshots: 'Snapshots', lines: 'ReportLines', values: 'SnapshotValues' }, cfg.sheets.tabs || {});
+  cfg.sheets = Object.assign({ enabled: false, endpoint: '', spreadsheetUrl: '' }, cfg.sheets || {});
+  delete cfg.sheets.layout; delete cfg.sheets.writeSnapshotValues;
   cfg.sheets.cellMappings = A(cfg.sheets.cellMappings);
+  // The tabs values are written to (named by the user). Older settings had snapshot tabs here instead.
+  if (!Array.isArray(cfg.sheets.tabs)) cfg.sheets.tabs = cfg.sheets.cellMappings.map(m => m.tab).filter(Boolean);
+  cfg.sheets.tabs = [...new Set(cfg.sheets.tabs.map(t => String(t == null ? '' : t).trim()).filter(Boolean))];
+  if (!cfg.sheets.tabs.length) cfg.sheets.tabs = ['Latest'];
   cfg.sheets.cellMappings.forEach(m => { if (m.enabled === undefined) m.enabled = true; m.valueMode = ['full', 'count'].includes(m.valueMode) ? m.valueMode : 'display'; });
   return cfg;
 }
@@ -1198,10 +1202,8 @@ function compileConfig(cfg) {
     if (!/^https:\/\//.test(sh.endpoint || '')) err('sheets', null, 'Google Sheets is enabled but the Apps Script Web App URL is missing or not https.');
     else if (!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(sh.endpoint)) warn('sheets', null, 'The Web App URL does not look like a deployed Apps Script URL (…/macros/s/…/exec).');
   }
-  const tabs = sh.tabs || {};
-  const sysTabs = [tabs.snapshots, tabs.lines, tabs.values].filter(Boolean);
-  for (const tn of sysTabs) if (!TAB_RE.test(tn)) err('sheets', null, `Tab name "${tn}" is not allowed in Google Sheets.`);
-  if (new Set(sysTabs).size !== sysTabs.length) err('sheets', null, 'Snapshot, lines and values tabs must have different names.');
+  const tabList = A(sh.tabs);
+  for (const tn of tabList) if (!TAB_RE.test(tn)) err('sheets', null, `Tab name "${tn}" is not allowed in Google Sheets (no [ ] * ? / \\ :).`);
   const cells = new Set();
   for (const m of A(sh.cellMappings)) {
     if (!idOk('sheets', m, 'A cell mapping')) continue;
@@ -1209,10 +1211,9 @@ function compileConfig(cfg) {
     const key = C.resolve(m.key);
     const v = C.vars.get(key) || MAPPING_ONLY_VARS.find(x => x.key === key);
     if (!v) err('sheets', m.id, `Mapping ${m.tab}!${m.cell}: unknown variable "${m.key}".`);
-    else if (v.kind === 'collection') err('sheets', m.id, `Mapping ${m.tab}!${m.cell}: remarks sections go to the ${tabs.lines || 'ReportLines'} tab, not a single cell.`);
-    else if (m.valueMode === 'count' && v.kind !== 'tag') err('sheets', m.id, `Mapping ${m.tab}!${m.cell}: “number of lines” only applies to tags.`);
+    else if (m.valueMode === 'count' && v.kind !== 'tag' && v.kind !== 'collection') err('sheets', m.id, `Mapping ${m.tab}!${m.cell}: “number of lines” only applies to remark sections and tags.`);
     if (!TAB_RE.test(m.tab || '')) err('sheets', m.id, `Mapping for ${m.key}: tab name "${m.tab || ''}" is not valid.`);
-    else if (sysTabs.includes(m.tab)) err('sheets', m.id, `Mapping for ${m.key}: tab "${m.tab}" is reserved for snapshot data.`);
+    else if (!tabList.includes(m.tab)) err('sheets', m.id, `Mapping ${m.tab}!${m.cell}: “${m.tab}” is not in your list of tabs (Settings › Sheets › Tabs).`);
     if (!CELL_RE.test(m.cell || '') || Util.colToNum(CELL_RE.exec(m.cell)[1]) > 18278) err('sheets', m.id, `Mapping for ${m.key}: "${m.cell || ''}" is not a single cell like B2.`);
     const ck = (m.tab || '') + '!' + (m.cell || '');
     if (cells.has(ck)) err('sheets', m.id, `Cell ${ck} is mapped twice.`);
@@ -1685,47 +1686,26 @@ function draftHasContent(d, cfg) {
 }
 
 /* ---------- 11. Snapshot payload for Google Sheets ---------- */
-function buildSnapshot(C, draft, comp, reportText, generatedText, now) {
+/** What “Save to Google Sheets” sends: each mapped cell with its value. Nothing else is written. */
+function buildPush(C, draft, comp, reportText, now) {
   now = now || new Date();
-  const P = Util.pad2, cfg = C.cfg;
-  const stamp = P(now.getHours()) + P(now.getMinutes()) + P(now.getSeconds());
-  const reportId = `MCL-${String(draft.forecastDate).replace(/-/g, '')}-${stamp}-${(Math.random().toString(36).slice(2) + '0000').slice(0, 4)}`;
-  const savedAt = now.toISOString();
-  const values = [];
-  for (const v of C.vars.values()) {
-    if (!['input', 'constant', 'calc', 'system', 'tag', 'text'].includes(v.kind)) continue;
-    if (v.kind === 'system' && v.key !== 'report_date') continue;
-    const r = comp.values.get(v.key);
-    if (v.kind === 'tag') { values.push({ key: v.key, label: v.label, kind: 'tag', unit: 'lines', value: r.count, display: r.value, ok: true, error: '' }); continue; }
-    values.push({ key: v.key, label: v.label, kind: v.kind, unit: v.unitText || '', value: sheetValue(C, v, r, 'full'), display: formatValue(C, v, r) == null ? '' : formatValue(C, v, r), ok: !!(r && r.ok), error: r && !r.ok ? r.error : '' });
-  }
-  const lines = [];
-  for (const col of Util.arr(cfg.collections)) {
-    if (col.enabled === false || col.syncToSheets === false) continue;
-    Util.arr(draft.lines[col.id]).forEach((l, i) => lines.push({ collectionKey: col.key, collectionLabel: col.label, lineId: l.id, order: i + 1, text: l.text, enabled: l.enabled !== false, tags: tagNames(C, l.tags).join(', ') }));
-  }
-  const ad = cfg.adhocSections;
-  if (ad && ad.enabled && ad.syncToSheets !== false)
-    Util.arr(draft.sections).forEach(s => Util.arr(s.lines).forEach((l, i) => lines.push({ collectionKey: ad.key + '.' + s.id, collectionLabel: s.heading, lineId: l.id, order: i + 1, text: l.text, enabled: l.enabled !== false, tags: tagNames(C, l.tags).join(', ') })));
-  const special = { report_id: reportId, report_text: reportText, saved_at: savedAt };
+  const cfg = C.cfg, savedAt = now.toISOString();
+  const special = { report_text: reportText, saved_at: Util.formatDate(Util.todayISO(now), cfg.preferences.dateFormat) + ' ' + Util.pad2(now.getHours()) + ':' + Util.pad2(now.getMinutes()) };
   const cells = [], skipped = [];
   for (const m of Util.arr(cfg.sheets.cellMappings)) {
     if (m.enabled === false) continue;
     const key = C.resolve(m.key);
     if (key in special) { cells.push({ tab: m.tab, cell: m.cell, key, value: special[key] }); continue; }
     const v = C.vars.get(key), r = comp.values.get(key);
-    const val = v ? sheetValue(C, v, r, m.valueMode) : null;
+    let val = null;
+    if (v && v.kind === 'collection') { const items = lineItems(C, v, draft); val = m.valueMode === 'count' ? items.length : collectionText(v, draft, C); }
+    else if (v) val = sheetValue(C, v, r, m.valueMode);
     if (val == null) skipped.push({ key, tab: m.tab, cell: m.cell, reason: r && r.error ? r.error : 'not available' });
     else cells.push({ tab: m.tab, cell: m.cell, key, value: val });
   }
-  const contentHash = Util.hash(JSON.stringify([draft.forecastDate, values.map(x => [x.key, x.value]), lines.map(l => [l.collectionKey, l.text, l.enabled, l.tags]), reportText]));
-  const payload = {
-    app: 'mcl-forecast', protocol: 1, action: 'saveSnapshot', requestId: Util.uid('rq'),
-    tabs: Object.assign({}, cfg.sheets.tabs), writeValues: cfg.sheets.writeSnapshotValues !== false,
-    snapshot: { reportId, forecastDate: draft.forecastDate, savedAt, draftId: draft.id, configName: cfg.meta.name, configVersion: cfg.meta.configVersion || '', templateId: (activeTemplate(cfg, draft) || {}).id || '', edited: reportText !== generatedText, reportText, generatedText, appVersion: APP_VERSION },
-    values, lines, cells
-  };
-  return { payload, reportId, skipped, contentHash };
+  const contentHash = Util.hash(JSON.stringify(cells.filter(c => c.key !== 'saved_at').map(c => [c.tab, c.cell, c.value])));
+  const requestId = Util.uid('rq');
+  return { payload: { app: 'mcl-forecast', protocol: 2, action: 'writeCells', requestId, savedAt, forecastDate: draft.forecastDate, appVersion: APP_VERSION, cells }, requestId, savedAt, skipped, contentHash };
 }
 
 /* ---------- 12. Reference tools (for safe delete / rename) ---------- */
@@ -1793,7 +1773,7 @@ function fieldUi(prefs, f) {
   return { buttons, step, stepDp: Math.max(dp, (String(step).split('.')[1] || '').length), lastValue, half: !!u.half, placeholder: String(u.placeholder || ''), warnBlank: !!u.warnBlank };
 }
 
-const Engine = { APP_VERSION, TAG_COLORS, DEFAULT_FIELD_UI, fieldUi, lineItems, linesText, tagNames, SCHEMA_VERSION, KEY_RE, TAB_RE, CELL_RE, Util, Units, Num, Formula, Template, SYSTEM_VARS, MAPPING_ONLY_VARS, RESERVED_KEYS, migrateConfig, normalizeConfig, compileConfig, computeAll, formatValue, sheetValue, parseFieldValue, formatLine, renderLines, renderSections, collectionText, activeTemplate, newDraft, ensureDraftShape, draftHasContent, buildSnapshot, findReferences, renameKeyEverywhere, allKeys, reconcileLines, headlineKeys, Migrations };
+const Engine = { APP_VERSION, buildPush, TAG_COLORS, DEFAULT_FIELD_UI, fieldUi, lineItems, linesText, tagNames, SCHEMA_VERSION, KEY_RE, TAB_RE, CELL_RE, Util, Units, Num, Formula, Template, SYSTEM_VARS, MAPPING_ONLY_VARS, RESERVED_KEYS, migrateConfig, normalizeConfig, compileConfig, computeAll, formatValue, sheetValue, parseFieldValue, formatLine, renderLines, renderSections, collectionText, activeTemplate, newDraft, ensureDraftShape, draftHasContent, findReferences, renameKeyEverywhere, allKeys, reconcileLines, headlineKeys, Migrations };
 if (typeof module !== 'undefined' && module.exports) module.exports = Engine;
 
 /* =====================================================================
@@ -2153,7 +2133,7 @@ function updateChrome() {
 }
 const Views = {};
 /* ---------- Build number: goes up by one with every build sent out (build.sh stamps it) ---------- */
-const BUILD_NO = '1';
+const BUILD_NO = '2';
 function buildFooter() { return h('footer', { class: 'buildfoot', id: 'buildInfo' }, 'Build ' + BUILD_NO); }
 function renderToday() {
   S.live = [];
@@ -2707,13 +2687,14 @@ function reportCard() {
 function drawSheets(box) {
   const sh = S.config.sheets;
   if (!sh.enabled) { put(box); return; }
-  const snaps = S.draft.snapshots || [];
-  const last = snaps[0];
+  const saves = S.draft.snapshots || [];
+  const last = saves[0];
+  const n = sh.cellMappings.filter(m => m.enabled !== false).length, tabs = [...new Set(sh.cellMappings.filter(m => m.enabled !== false).map(m => m.tab))];
   put(box, h('div', { style: { borderTop: '1px solid var(--line)', marginTop: '14px', paddingTop: '12px' } },
-    h('div', { class: 'row nowrap' }, h('button', { type: 'button', class: 'btn primary grow', id: 'syncBtn', disabled: S.syncing, onclick: saveSnapshot }, icon('cloud'), S.syncing ? 'Saving…' : 'Save to Google Sheets'),
+    h('div', { class: 'row nowrap' }, h('button', { type: 'button', class: 'btn primary grow', id: 'syncBtn', disabled: S.syncing, onclick: saveToSheets }, icon('cloud'), S.syncing ? 'Saving…' : 'Save to Google Sheets'),
       sh.spreadsheetUrl ? h('a', { class: 'btn', href: sh.spreadsheetUrl, target: '_blank', rel: 'noopener' }, 'Open') : null),
-    last ? h('div', { class: 'list', style: { marginTop: '8px' } }, snapRow(last)) : h('div', { class: 'hint' }, 'Each save adds a snapshot; earlier ones are kept.'),
-    snaps.length > 1 ? h('details', { class: 'more' }, h('summary', null, `Earlier saves (${snaps.length - 1})`), h('div', { class: 'list' }, snaps.slice(1).map(snapRow))) : null));
+    last ? h('div', { class: 'list', style: { marginTop: '8px' } }, saveRow(last)) : h('div', { class: 'hint' }, `Writes ${n} value${n === 1 ? '' : 's'} into ${tabs.join(', ') || 'your sheet'}. Saving again overwrites the same cells.`),
+    saves.length > 1 ? h('details', { class: 'more' }, h('summary', null, `Earlier saves (${saves.length - 1})`), h('div', { class: 'list' }, saves.slice(1).map(saveRow))) : null));
 }
 async function checkErrorsBefore(action) {
   if (!S.report.errors.length) return true;
@@ -2939,14 +2920,13 @@ function layoutEditCard() {
       ta, probs, templateHelp(),
       h('details', { class: 'more', open: true }, h('summary', null, 'Preview with today’s numbers'), pre)));
 }
-/* ---------- Google Sheets sync ----------
-   Apps Script web apps answer a POST with a redirect to googleusercontent.com,
-   which allows cross-origin reads. A POST whose body is a plain string is a
-   CORS "simple request" (Content-Type text/plain, no custom headers), so no
-   preflight is needed. If the browser still cannot read the reply, we never
-   assume success: we re-send in no-cors mode (safe — writes are idempotent per
-   snapshot) and then ask the script for the snapshot's status through a JSONP
-   GET. Only a positive answer marks the snapshot as saved. */
+/* ---------- Google Sheets ----------
+   “Save to Google Sheets” writes the mapped values into their cells (Settings ›
+   Sheets). Apps Script web apps answer a POST with a redirect that allows
+   cross-origin reads; a POST with a plain-string body is a CORS “simple request”.
+   If the browser still cannot read the reply, success is never assumed: the
+   request is re-sent in no-cors mode (safe — the script skips a request id it
+   has already done) and then confirmed through a JSONP status call. */
 const Sync = {
   endpoint: () => String(S.config.sheets.endpoint || '').trim(),
   async post(payload, ms) {
@@ -2983,33 +2963,35 @@ const Sync = {
     del(id) { const a = Sync.pending.all(); delete a[id]; Store.set(K.pending, a); }
   }
 };
-function snapRow(s) {
+const saveId = s => s.requestId || s.reportId;
+function saveRow(s) {
   const map = { confirmed: ['ok', 'Saved'], unconfirmed: ['warn', 'Not confirmed'], failed: ['err', 'Failed'], sending: ['blue', 'Sending…'] };
   const [cls, label] = map[s.state] || ['', s.state];
-  const canRetry = (s.state === 'failed' || s.state === 'unconfirmed') && !!Sync.pending.get(s.reportId);
-  return h('div', { class: 'item' }, h('div', { class: 'main' }, h('b', { class: 'mono', style: { fontSize: '.84rem' } }, s.reportId), h('span', { class: 'sub' }, h('span', { class: 'badge ' + cls }, label), ' ', fmtTime(s.savedAt)), s.message ? h('span', { class: 'sub' }, s.message) : null),
+  const canRetry = (s.state === 'failed' || s.state === 'unconfirmed') && !!Sync.pending.get(saveId(s));
+  return h('div', { class: 'item' }, h('div', { class: 'main' }, h('span', { class: 'sub' }, h('span', { class: 'badge ' + cls }, label), ' ', fmtTime(s.savedAt)), s.message ? h('span', { class: 'sub' }, s.message) : null),
     h('div', { class: 'tools' },
-      s.state === 'unconfirmed' ? h('button', { type: 'button', class: 'btn sm', disabled: S.syncing, onclick: () => verifySnapshot(s) }, 'Check') : null,
-      canRetry ? h('button', { type: 'button', class: 'btn sm', disabled: S.syncing, onclick: () => sendSnapshot(s, Sync.pending.get(s.reportId)) }, 'Retry') : null));
+      s.state === 'unconfirmed' ? h('button', { type: 'button', class: 'btn sm', disabled: S.syncing, onclick: () => verifySave(s) }, 'Check') : null,
+      canRetry ? h('button', { type: 'button', class: 'btn sm', disabled: S.syncing, onclick: () => sendSave(s, Sync.pending.get(saveId(s))) }, 'Retry') : null));
 }
-async function saveSnapshot() {
+async function saveToSheets() {
   if (S.syncing) return;
   const sh = S.config.sheets;
   if (!sh.enabled || !Sync.endpoint()) return alertDialog('Google Sheets is not set up', 'Add the Apps Script Web App URL in Settings › Sheets › Connection.');
+  if (!sh.cellMappings.some(m => m.enabled !== false)) return alertDialog('Nothing to save', 'Choose which values go to which tab and cell in Settings › Sheets › Cell mappings.');
   if (navigator.onLine === false) return alertDialog('You are offline', 'Nothing was sent. Connect to the internet and try again — your draft is safe on this device.');
   if (!(await checkErrorsBefore('Save'))) return;
-  const final = finalReport();
-  const snap = Engine.buildSnapshot(S.C, S.draft, S.comp, final, S.report.text);
-  const same = (S.draft.snapshots || []).find(x => x.state === 'confirmed' && x.hash === snap.contentHash);
-  if (same && !(await confirmDialog('Nothing has changed', `This forecast was already saved as ${same.reportId} at ${fmtTime(same.savedAt)}. Save another snapshot anyway?`, 'Save again'))) return;
-  if (snap.skipped.length && !(await confirmDialog('Some mapped cells will not be written', h('div', null, 'These values have errors, so their cells are left untouched:', h('ul', null, snap.skipped.map(x => h('li', null, `${x.tab}!${x.cell} (${x.key}) — ${x.reason}`)))), 'Save anyway'))) return;
-  const entry = { reportId: snap.reportId, requestId: snap.payload.requestId, savedAt: snap.payload.snapshot.savedAt, hash: snap.contentHash, state: 'sending', message: '' };
+  const push = Engine.buildPush(S.C, S.draft, S.comp, finalReport());
+  const same = (S.draft.snapshots || []).find(x => x.state === 'confirmed' && x.hash === push.contentHash);
+  if (same && !(await confirmDialog('Nothing has changed', `These values were already saved at ${fmtTime(same.savedAt)}. Write them again?`, 'Save again'))) return;
+  if (push.skipped.length && !(await confirmDialog('Some cells will not be written', h('div', null, 'These values have errors, so their cells are left as they are:', h('ul', null, push.skipped.map(x => h('li', null, `${x.tab}!${x.cell} (${x.key}) — ${x.reason}`)))), 'Save anyway'))) return;
+  const entry = { requestId: push.requestId, savedAt: push.savedAt, hash: push.contentHash, state: 'sending', message: '' };
   S.draft.snapshots.unshift(entry);
-  Sync.pending.put(entry.reportId, snap.payload);
+  S.draft.snapshots.splice(10);
+  Sync.pending.put(entry.requestId, push.payload);
   saveDraftNow();
-  await sendSnapshot(entry, snap.payload);
+  await sendSave(entry, push.payload);
 }
-async function sendSnapshot(entry, payload) {
+async function sendSave(entry, payload) {
   if (S.syncing || !payload) return;
   S.syncing = true; entry.state = 'sending'; entry.message = ''; runLive();
   payload = Object.assign({}, payload, { accessKey: S.device.accessKey || undefined });
@@ -3018,26 +3000,28 @@ async function sendSnapshot(entry, payload) {
     const first = res.detail;
     if (res.state === 'network' && navigator.onLine !== false) await Sync.postNoCors(payload);
     try {
-      const st = await Sync.jsonp({ action: 'status', reportId: entry.reportId, requestId: entry.requestId });
-      res = st && st.ok && st.found ? { state: 'confirmed', reply: st, verified: true } : { state: 'unconfirmed', detail: first + '. The sheet does not show this snapshot yet — check again in a minute, or retry.' };
-    } catch (e) { res = { state: 'unconfirmed', detail: first + '. Could not check the sheet: ' + e.message + '. Retrying is safe; it will not create duplicates.' }; }
+      const st = await Sync.jsonp({ action: 'status', requestId: saveId(entry) });
+      res = st && st.ok && st.found ? { state: 'confirmed', reply: st, verified: true } : { state: 'unconfirmed', detail: first + '. The script has not confirmed this save yet — check again in a minute, or retry.' };
+    } catch (e) { res = { state: 'unconfirmed', detail: first + '. Could not check with the script: ' + e.message + '. Retrying is safe.' }; }
   }
   entry.state = res.state === 'confirmed' ? 'confirmed' : res.state === 'rejected' ? 'failed' : 'unconfirmed';
   if (res.state === 'confirmed') {
     const w = res.reply.written || {};
-    entry.message = res.verified ? 'Confirmed by checking the sheet.' : `Written: ${w.cells || 0} cells, ${w.lines || 0} remark lines${w.values != null ? ', ' + w.values + ' values' : ''}${res.reply.duplicate ? ' (already saved earlier)' : ''}.`;
-    Sync.pending.del(entry.reportId);
-  } else entry.message = res.detail || '';
+    const tabs = _U.arr(w.tabs);
+    entry.message = res.verified ? 'Confirmed by the script.' : res.reply.duplicate ? 'Already saved earlier — nothing written twice.'
+      : `${w.cells || 0} cell${w.cells === 1 ? '' : 's'} written${tabs.length ? ' in ' + tabs.join(', ') : ''}.`;
+    Sync.pending.del(saveId(entry));
+  } else entry.message = (res.detail || '') + (res.reply && res.reply.code === 'BAD_ACTION' ? ' — paste the new Code.gs into Apps Script and deploy a new version.' : '');
   S.syncing = false; saveDraftNow(); runLive();
-  toast(entry.state === 'confirmed' ? 'Saved to Google Sheets' : entry.state === 'failed' ? 'Google Sheets rejected the save' : 'Save not confirmed — see details');
+  toast(entry.state === 'confirmed' ? 'Saved to Google Sheets' : entry.state === 'failed' ? 'Google Sheets refused the save' : 'Save not confirmed — see details');
 }
-async function verifySnapshot(entry) {
+async function verifySave(entry) {
   if (S.syncing) return;
   S.syncing = true; runLive();
   try {
-    const st = await Sync.jsonp({ action: 'status', reportId: entry.reportId, requestId: entry.requestId });
-    if (st && st.ok && st.found) { entry.state = 'confirmed'; entry.message = 'Confirmed by checking the sheet.'; Sync.pending.del(entry.reportId); toast('Snapshot is in the sheet'); }
-    else { entry.message = 'Not in the sheet. Use Retry to send it again.'; toast('Snapshot not found in the sheet'); }
+    const st = await Sync.jsonp({ action: 'status', requestId: saveId(entry) });
+    if (st && st.ok && st.found) { entry.state = 'confirmed'; entry.message = 'Confirmed by the script.'; Sync.pending.del(saveId(entry)); toast('Saved in the sheet'); }
+    else { entry.message = 'The script has no record of it. Use Retry to send it again.'; toast('Not found — use Retry'); }
   } catch (e) { entry.message = 'Could not check: ' + e.message; toast('Could not reach Google'); }
   S.syncing = false; saveDraftNow(); runLive();
 }
@@ -3062,7 +3046,7 @@ const AREAS = [['inputs', 'Inputs'], ['calcs', 'Calculations'], ['report', 'Repo
 const SUBTABS = {
   calcs: [['formulas', 'Formulas'], ['textvars', 'Custom variables'], ['factors', 'Factors'], ['warnings', 'Warnings'], ['units', 'Units'], ['registry', 'All values']],
   report: [['layouts', 'Layout'], ['remarks', 'Remark sections'], ['tags', 'Tags']],
-  sheets: [['connection', 'Connection'], ['mappings', 'Cell mappings']],
+  sheets: [['connection', 'Connection'], ['tabs', 'Tabs'], ['mappings', 'Cell mappings']],
   general: [['display', 'Display'], ['setups', 'Setups'], ['history', 'History'], ['backup', 'Backup'], ['about', 'About']]
 };
 const AREA_PAGE = { compartments: 'inputs', fields: 'inputs', constants: 'calcs:factors', calculations: 'calcs:formulas', checks: 'calcs:warnings', units: 'calcs:units', collections: 'report:remarks', report: 'report:layouts', sheets: 'sheets:connection', preferences: 'general:display', tags: 'report:tags', textVars: 'calcs:textvars' };
@@ -3828,22 +3812,59 @@ function templateTokenDialog(v) {
 /* ---------- Google Sheets ---------- */
 SettingsPages['sheets:connection'] = () => {
   const out = h('div');
-  return h('div', null, intro('“Save to Google Sheets” under the report sends the whole forecast to your Apps Script. Every save is a new snapshot; remark lines go to their own tab as rows.'),
+  return h('div', null, intro('“Save to Google Sheets” (under the report) writes the values you chose into their cells — see Tabs and Cell mappings. Saving again overwrites the same cells.'),
     inlineForm({ note: 'Google Sheets connection', get: cfg => cfg.sheets, set: (cfg, v) => { cfg.sheets = v; },
       prepare: o => { o.accessKey = S.device.accessKey || ''; }, finish: o => { S.device.accessKey = String(o.accessKey || '').trim(); saveDevice(); delete o.accessKey; },
-      build: o => [F_check(o, 'enabled', 'Save snapshots to Google Sheets'),
+      build: o => [F_check(o, 'enabled', 'Save to Google Sheets'),
         F_text(o, 'endpoint', 'Apps Script Web App URL', { mono: true, placeholder: 'https://script.google.com/macros/s/…/exec', help: 'Apps Script › Deploy › Manage deployments › Web app URL.' }),
         F_text(o, 'accessKey', 'Access key (this phone only)', { mono: true, help: 'Only if ACCESS_KEY is set in the script. Kept in this browser only, never in settings.json.' }),
         h('button', { type: 'button', class: 'btn', onclick: () => testConnection(String(o.endpoint || '').trim(), String(o.accessKey || '').trim(), out) }, 'Test connection'), out,
-        moreOptions(F_text(o, 'spreadsheetUrl', 'Spreadsheet link (for the “Open” button)', { mono: true }),
-          h('div', { class: 'fields' }, F_text(o.tabs, 'snapshots', 'Snapshots tab'), F_text(o.tabs, 'lines', 'Remark lines tab'), F_text(o.tabs, 'values', 'Values tab')),
-          F_check(o, 'writeSnapshotValues', 'Also write every value as a row', { defaultOn: true, help: 'One row per value per snapshot — easy to pivot later.' }))] }));
+        moreOptions(F_text(o, 'spreadsheetUrl', 'Spreadsheet link (for the “Open” button)', { mono: true }))] }));
 };
+SettingsPages['sheets:tabs'] = () => {
+  const sh = S.working.sheets, count = t => sh.cellMappings.filter(m => m.tab === t).length;
+  return h('div', null, intro('The tabs of your Google Sheet that values are written to. Use the same names as in the sheet; a tab that does not exist yet is created on the first save.'),
+    card(sh.tabs.length ? h('div', { class: 'list', id: 'tabList' }, sh.tabs.map((t, i) => row({ title: t, badges: errBadgeTab(t), sub: `${count(t)} cell${count(t) === 1 ? '' : 's'} mapped`, onOpen: () => goPage('sheets:mappings'),
+      menu: () => [{ label: 'Rename…', run: () => renameTab(t) }, { label: 'Move up', hidden: i === 0, run: () => moveTab(i, -1) }, { label: 'Move down', hidden: i === sh.tabs.length - 1, run: () => moveTab(i, 1) }, { label: 'Delete', danger: true, run: () => deleteTab(t) }] }))) : h('div', { class: 'emptynote' }, 'No tabs yet.'),
+      addBtn('+ Add tab', async () => { const n = await askTabName('Add a tab', ''); if (n) { S.working.sheets.tabs.push(n); commitWorking(`Added tab “${n}”`); } })));
+};
+const errBadgeTab = () => null;
+async function askTabName(title, current) {
+  const others = S.working.sheets.tabs.filter(t => t !== current);
+  const n = await promptDialog(title, 'Tab name', current, { placeholder: 'e.g. Latest', okLabel: current ? 'Rename' : 'Add', hint: 'As it appears on the tab at the bottom of your Google Sheet.',
+    validate: v => (!v ? 'Enter a name' : !Engine.TAB_RE.test(v) ? 'Tab names cannot contain [ ] * ? / \\ :' : others.includes(v) ? 'That tab is already in the list' : null) });
+  return n == null || n === current ? null : n;
+}
+async function renameTab(t) {
+  const n = await askTabName('Rename tab', t);
+  if (!n) return;
+  const sh = S.working.sheets;
+  sh.tabs = sh.tabs.map(x => (x === t ? n : x));
+  sh.cellMappings.forEach(m => { if (m.tab === t) m.tab = n; });
+  commitWorking(`Renamed tab “${t}” to “${n}”`);
+}
+function moveTab(i, d) { const l = S.working.sheets.tabs; [l[i], l[i + d]] = [l[i + d], l[i]]; commitWorking('Reordered tabs', { quiet: true }); }
+async function deleteTab(t) {
+  const sh = S.working.sheets, used = sh.cellMappings.filter(m => m.tab === t);
+  const msg = used.length ? `Its ${used.length} cell mapping${used.length === 1 ? ' is' : 's are'} deleted too. Nothing is removed from the Google Sheet itself.` : 'Nothing is removed from the Google Sheet itself.';
+  if (!(await confirmDialog(`Delete tab “${t}”?`, msg, 'Delete', true))) return;
+  sh.tabs = sh.tabs.filter(x => x !== t);
+  sh.cellMappings = sh.cellMappings.filter(m => m.tab !== t);
+  commitWorking(`Deleted tab “${t}”`);
+}
 SettingsPages['sheets:mappings'] = () => {
   const sh = S.working.sheets;
-  return h('div', null, intro('Copy chosen values into fixed cells each time a snapshot is saved, for example to feed a dashboard tab.'),
-    card(sh.cellMappings.length ? h('div', { class: 'list' }, sh.cellMappings.map(m => { const v = S.WC.vars.get(S.WC.resolve(m.key)) || Engine.MAPPING_ONLY_VARS.find(x => x.key === m.key); return row({ title: `${m.tab}!${m.cell}`, off: m.enabled === false, badges: [offBadge(m), errBadge(m.id)], sub: (v ? v.label : 'unknown') + ' · ' + m.key, onOpen: () => editMapping(m), menu: () => [{ label: 'Delete', danger: true, run: () => deleteWithCheck({ getList: cfg => cfg.sheets.cellMappings, item: m, what: `mapping ${m.tab}!${m.cell}` }) }] }); })) : h('div', { class: 'emptynote' }, 'No cell mappings.'),
-      addBtn('+ Add mapping', () => editMapping(null))));
+  const label = m => { const v = S.WC.vars.get(S.WC.resolve(m.key)) || Engine.MAPPING_ONLY_VARS.find(x => x.key === m.key); return v ? v.label : m.key; };
+  const tabs = sh.tabs.concat([...new Set(sh.cellMappings.map(m => m.tab))].filter(t => !sh.tabs.includes(t)));
+  return h('div', null, intro('Which value goes to which cell. Each save writes these cells and nothing else.'),
+    tabs.map(t => {
+      const list = sh.cellMappings.filter(m => m.tab === t);
+      return h('section', { class: 'card', 'data-tabgroup': t }, h('div', { class: 'card-h' }, h('h2', null, t, h('span', { class: 'sub' }, `${list.length} cell${list.length === 1 ? '' : 's'}`))),
+        h('div', { class: 'card-b' }, list.length ? h('div', { class: 'list' }, list.map(m => row({ title: `${m.cell}  ←  ${label(m)}`, off: m.enabled === false, badges: [offBadge(m), errBadge(m.id)], sub: m.key + (m.valueMode === 'count' ? ' · number of lines' : m.valueMode === 'full' ? ' · full precision' : ''), onOpen: () => editMapping(m),
+          menu: () => [{ label: 'Delete', danger: true, run: () => deleteWithCheck({ getList: cfg => cfg.sheets.cellMappings, item: m, what: `mapping ${m.tab}!${m.cell}` }) }] }))) : h('div', { class: 'emptynote' }, 'Nothing mapped to this tab yet.'),
+          addBtn('+ Add a cell to ' + t, () => editMapping(null, t))));
+    }),
+    sh.tabs.length ? null : card(h('div', { class: 'emptynote' }, 'Add a tab first (Sheets › Tabs).')));
 };
 /** A settings form shown directly in a tab, with its own Save. */
 function inlineForm(o) {
@@ -3863,25 +3884,42 @@ function inlineForm(o) {
   form.addEventListener('input', mark); form.addEventListener('change', mark);
   return form;
 }
-function editMapping(item) {
+/** The tab of a cell mapping: one of the tabs listed in Sheets › Tabs, or a new one added on the spot. */
+function tabSelect(o) {
+  const box = h('div', { class: 'field' });
+  const draw = () => {
+    const tabs = S.working.sheets.tabs.concat(o.tab && !S.working.sheets.tabs.includes(o.tab) ? [o.tab] : []);
+    const sel = h('select', { class: 'inp', id: 'mapTab', onchange: async e => {
+      if (e.target.value !== '__new') { o.tab = e.target.value; return; }
+      const n = await askTabName('Add a tab', '');
+      if (n) { S.working.sheets.tabs.push(n); commitWorking(`Added tab “${n}”`, { quiet: true }); o.tab = n; }
+      draw(); box.dispatchEvent(new Event('change', { bubbles: true }));
+    } }, tabs.map(t => h('option', { value: t }, t)), h('option', { value: '__new' }, 'New tab…'));
+    sel.value = o.tab || '';
+    put(box, h('label', { for: 'mapTab' }, 'Tab'), sel);
+  };
+  draw();
+  return box;
+}
+function editMapping(item, tab) {
   const list = S.working.sheets.cellMappings, last = list[list.length - 1];
   editEntity({ title: item ? 'Cell mapping' : 'New cell mapping', getList: cfg => cfg.sheets.cellMappings, item, what: o => `mapping ${o.tab}!${o.cell}`,
-    make: () => ({ id: _U.uid('map'), key: '', tab: last ? last.tab : 'Latest', cell: '', enabled: true, valueMode: 'display' }),
+    make: () => ({ id: _U.uid('map'), key: '', tab: tab || (last ? last.tab : S.working.sheets.tabs[0] || 'Latest'), cell: '', enabled: true, valueMode: 'display' }),
     build: o => {
       const vbtn = h('button', { type: 'button', class: 'btn', style: { width: '100%', justifyContent: 'space-between' } });
       const drawV = () => { const v = S.WC.vars.get(S.WC.resolve(o.key)) || Engine.MAPPING_ONLY_VARS.find(x => x.key === o.key); put(vbtn, h('span', null, o.key ? (v ? v.label : o.key) : 'Choose…'), h('span', { class: 'mono muted' }, o.key)); };
       const modeBox = h('div');
       const drawMode = () => {
         const v = S.WC.vars.get(S.WC.resolve(o.key));
-        const isTag = v && v.kind === 'tag';
-        if (isTag && o.valueMode === 'full') o.valueMode = 'display';
-        if (!isTag && o.valueMode === 'count') o.valueMode = 'display';
-        put(modeBox, isTag ? F_select(o, 'valueMode', 'Value written', [['display', 'The tagged lines, as text'], ['count', 'How many lines carry the tag']])
-          : F_select(o, 'valueMode', 'Value written', [['display', 'Rounded, as in the report'], ['full', 'Full precision']]));
+        const lines = v && (v.kind === 'tag' || v.kind === 'collection'), num = v && v.type === 'number';
+        if (!lines && o.valueMode === 'count') o.valueMode = 'display';
+        if (!num && o.valueMode === 'full') o.valueMode = 'display';
+        put(modeBox, lines ? F_select(o, 'valueMode', 'Value written', [['display', 'The lines, as text'], ['count', 'How many lines']])
+          : num ? F_select(o, 'valueMode', 'Value written', [['display', 'Rounded, as in the report'], ['full', 'Full precision']]) : null);
       };
-      vbtn.addEventListener('click', async () => { const k = await pickVariable({ mapping: true, filter: v => v.kind !== 'collection' }); if (k) { o.key = k; drawV(); drawMode(); } });
+      vbtn.addEventListener('click', async () => { const k = await pickVariable({ mapping: true }); if (k) { o.key = k; drawV(); drawMode(); } });
       drawV(); drawMode();
-      return card(fieldWrap('Value', vbtn), h('div', { class: 'fields' }, F_text(o, 'tab', 'Tab', { placeholder: 'e.g. Latest' }),
+      return card(fieldWrap('Value', vbtn), h('div', { class: 'fields' }, tabSelect(o),
         F_text(o, 'cell', 'Cell', { mono: true, placeholder: 'e.g. B18', onChange: (v, el) => { o.cell = v.toUpperCase().replace(/\s/g, ''); if (el.value !== o.cell) el.value = o.cell; } })),
         modeBox, moreOptions(F_check(o, 'enabled', 'Switched on', { defaultOn: true })));
     },
@@ -3893,12 +3931,18 @@ async function testConnection(endpoint, key, out) {
   set('', 'Testing…');
   const keep = S.config.sheets.endpoint; S.config.sheets.endpoint = endpoint;
   try {
-    const res = await Sync.post({ app: 'mcl-forecast', protocol: 1, action: 'ping', accessKey: key || undefined }, 20000);
-    if (res.state === 'confirmed') return set('ok', `Connected to “${res.reply.spreadsheet}” (script v${res.reply.version}). ${res.reply.keyRequired ? 'Access key accepted.' : 'No access key required.'}`);
+    const res = await Sync.post({ app: 'mcl-forecast', protocol: 2, action: 'ping', accessKey: key || undefined }, 20000);
+    if (res.state === 'confirmed') {
+      const r = res.reply, have = new Set(_U.arr(r.tabs)), missing = S.working.sheets.tabs.filter(t => !have.has(t));
+      const old = !/^[2-9]\./.test(String(r.version || ''));
+      return set(old ? 'warn' : 'ok', `Connected to “${r.spreadsheet}” (script v${r.version}). ${r.keyRequired ? 'Access key accepted.' : 'No access key required.'}`
+        + (missing.length ? ` Not in the sheet yet (created on the first save): ${missing.join(', ')}.` : ' All your tabs are there.')
+        + (old ? ' This is an older script — paste the new Code.gs and deploy a new version.' : ''));
+    }
     if (res.state === 'rejected') return set('err', 'The script answered but refused: ' + res.detail);
     try {
       const st = await Sync.jsonp({ action: 'ping' }, 15000);
-      if (st && st.ok) return set('ok', `Reachable through the fallback route only (${res.detail}). Saves still work and are confirmed by checking the sheet.${st.keyRequired ? ' An access key is required; the fallback cannot test it.' : ''}`);
+      if (st && st.ok) return set('ok', `Reachable through the fallback route only (${res.detail}). Saves still work and are confirmed through the script.${st.keyRequired ? ' An access key is required; the fallback cannot test it.' : ''}`);
     } catch (e) { /* fall through */ }
     set('err', `Could not reach the Web App: ${res.detail}. Check the URL ends in /exec and the deployment’s access is “Anyone”.`);
   } finally { S.config.sheets.endpoint = keep; }
@@ -3951,9 +3995,9 @@ SettingsPages['general:about'] = () => {
   return h('div', null, card(h('table', { class: 'tbl' }, [['App version', APP_VERSION], ['Build', BUILD_NO], ['Settings', `${m.name} ${m.configVersion || ''}`], ['Settings source', Store.get(K.config, null) ? `Saved on this phone${m.basedOn ? ' (based on ' + m.basedOn + ')' : ''}` : 'settings.json from the server'],
       ['Server settings.json', S.defaultsSource === 'server' ? `Loaded (${S.defaults.meta.configVersion || 'no version'})` : S.defaultsSource === 'cache' ? 'Not reachable — using a saved copy' : 'Not available'],
       ['Storage used', Math.round(Store.size() / 102.4) / 10 + ' KB'], ['Browser storage', Store.ok ? 'Available' : 'BLOCKED — nothing is kept']].map(([k, v]) => h('tr', null, h('td', null, k), h('td', null, v))))),
-    card(h('p', { class: 'small', style: { marginTop: 0 } }, 'On this phone only: saved settings, today’s draft, recent drafts, unsent snapshots and the Sheets access key. Clearing the browser’s site data removes them. Google Sheets holds the snapshots you save.'),
+    card(h('p', { class: 'small', style: { marginTop: 0 } }, 'On this phone only: saved settings, today’s draft, recent drafts, unsent saves and the Sheets access key. Clearing the browser’s site data removes them.'),
       moreOptions(h('button', { type: 'button', class: 'btn danger', onclick: async () => {
-        if (!(await confirmDialog('Delete everything stored on this phone?', 'Saved settings, drafts, history and unsent snapshots are removed from this browser. settings.json and Google Sheets are not affected.', 'Delete all', true))) return;
+        if (!(await confirmDialog('Delete everything stored on this phone?', 'Saved settings, drafts, history and unsent saves are removed from this browser. settings.json and Google Sheets are not affected.', 'Delete all', true))) return;
         try { Object.keys(localStorage).filter(k => k.startsWith('mclfc.')).forEach(k => localStorage.removeItem(k)); } catch (e) { /* ignore */ }
         location.reload();
       } }, icon('trash'), 'Delete all data on this phone'))));
