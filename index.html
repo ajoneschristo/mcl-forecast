@@ -5,12 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#3e434b">
 <meta name="color-scheme" content="light dark">
+<script>/* Apply the chosen theme before anything is drawn (no flash). */try{var t=(JSON.parse(localStorage.getItem('mclfc.device')||'{}')||{}).theme;if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
 <link rel="icon" href="data:,">
 <title>MCL Despatch Forecast</title>
 <style>
 /* ============================================================
    STYLES — mobile first (360px+), enhanced at 560px / 900px.
-   Colours are variables so dark mode follows the phone setting.
+   Colours are variables: Device follows the phone; Light/Dark set data-theme.
    ============================================================ */
 :root{
   --bg:#eceef1; --card:#fff; --soft:#f4f5f7; --field:#fff; --text:#1f2328; --muted:#5b636e; --line:#d8dce1;
@@ -24,8 +25,18 @@
   --bar-h:64px; --safe-b:env(safe-area-inset-bottom,0px);
   --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
 }
+:root{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark;
+    --bg:#101317; --card:#1a1e24; --soft:#222730; --field:#14181d; --text:#e6e8eb; --muted:#9aa3ad; --line:#2e343c;
+    --primary:#3a9440; --blue:#4a92d6; --danger:#f07167; --accent-soft:rgba(74,146,214,.16);
+    --warn-bg:#33270f; --warn-bd:#5a4416; --warn-tx:#f3d9a4;
+    --err-bg:#3a1a18; --err-bd:#66302b; --err-tx:#f6c3bd;
+    --ok-bg:#16301a; --ok-bd:#28542d; --ok-tx:#b9e2bd;
+    --info-bg:#142739; --info-bd:#244466; --info-tx:#bcd6f5;
+    --header:#0b0e11; --header-edit:#163f66; --track:#4a525c; --shadow:none;
+}
 @media (prefers-color-scheme: dark){
-  :root{
+  :root:not([data-theme=light]){color-scheme:dark;
     --bg:#101317; --card:#1a1e24; --soft:#222730; --field:#14181d; --text:#e6e8eb; --muted:#9aa3ad; --line:#2e343c;
     --primary:#3a9440; --blue:#4a92d6; --danger:#f07167; --accent-soft:rgba(74,146,214,.16);
     --warn-bg:#33270f; --warn-bd:#5a4416; --warn-tx:#f3d9a4;
@@ -35,6 +46,10 @@
     --header:#0b0e11; --header-edit:#163f66; --track:#4a525c; --shadow:none;
   }
 }
+/* Tag colours: one hue each, tinted for chips; brighter in dark theme */
+.tg-blue{--tg:#2563a8}.tg-green{--tg:#2e7d32}.tg-amber{--tg:#9a6400}.tg-red{--tg:#b42318}.tg-purple{--tg:#6b3fb5}.tg-teal{--tg:#0f766e}.tg-gray{--tg:#5b636e}
+:root[data-theme=dark] .tg-blue{--tg:#7cb4f0}:root[data-theme=dark] .tg-green{--tg:#8fd694}:root[data-theme=dark] .tg-amber{--tg:#f3c56b}:root[data-theme=dark] .tg-red{--tg:#f59a91}:root[data-theme=dark] .tg-purple{--tg:#bfa2f5}:root[data-theme=dark] .tg-teal{--tg:#6fd3c6}:root[data-theme=dark] .tg-gray{--tg:#b4bcc6}
+@media (prefers-color-scheme: dark){:root:not([data-theme=light]) .tg-blue{--tg:#7cb4f0}:root:not([data-theme=light]) .tg-green{--tg:#8fd694}:root:not([data-theme=light]) .tg-amber{--tg:#f3c56b}:root:not([data-theme=light]) .tg-red{--tg:#f59a91}:root:not([data-theme=light]) .tg-purple{--tg:#bfa2f5}:root:not([data-theme=light]) .tg-teal{--tg:#6fd3c6}:root:not([data-theme=light]) .tg-gray{--tg:#b4bcc6}}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;padding-bottom:calc(var(--bar-h) + var(--safe-b) + 20px);overflow-x:hidden}
@@ -213,12 +228,36 @@ textarea.report{min-height:62vh;background:var(--field);resize:vertical}
 .line textarea{flex:1;min-width:0;min-height:44px;resize:none;overflow:hidden;padding:10px 11px;line-height:1.4}
 .line.off textarea{opacity:.5;text-decoration:line-through}
 .line .tag{font-size:.72rem;color:var(--muted);align-self:center;white-space:nowrap}
+.line .lbody{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px}
+.line .lbody textarea{flex:none;width:100%}
+.line.hastags textarea{border-left:3px solid var(--tg,var(--blue))}
+.ib.tagbtn.on{color:var(--blue)}
+/* tags: chips everywhere, a toggle grid in the picker, colour swatches in the editor */
+.tchips{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.tchip{display:inline-flex;align-items:center;gap:4px;min-height:22px;padding:0 8px;border-radius:999px;font-size:.74rem;font-weight:700;line-height:1;white-space:nowrap;color:var(--tg,var(--muted));background:var(--soft);background:color-mix(in srgb,var(--tg,#888) 14%,transparent);border:1px solid var(--line);border-color:color-mix(in srgb,var(--tg,#888) 35%,transparent)}
+.tchip .ico svg{width:14px;height:14px}
+button.linetags{background:none;border:0;padding:0 2px;cursor:pointer;text-align:left}
+.tpick{gap:8px}
+.tpick .tchip{min-height:40px;padding:0 14px;font-size:.92rem;cursor:pointer}
+.tpick .tchip[aria-pressed=false]{background:transparent;color:var(--muted);border-color:var(--line)}
+.tpick .tchip[aria-pressed=true]{box-shadow:0 0 0 1px var(--tg) inset}
+.tdot{display:inline-block;width:12px;height:12px;border-radius:50%;background:var(--tg);vertical-align:middle}
+.swatches{display:flex;flex-wrap:wrap;gap:10px}
+.swatch{width:38px;height:38px;border-radius:50%;border:3px solid transparent;background:var(--tg);cursor:pointer;box-shadow:inset 0 0 0 3px var(--card)}
+.swatch.on{border-color:var(--text)}
+.setupnow{display:flex;flex-direction:column;gap:2px;margin-bottom:8px}
+.setupnow b{font-size:1.15rem}
+.helpgrid p{margin:6px 0}
+.helpgrid .mono{background:var(--soft);border-radius:4px;padding:0 3px}
 .emptynote{color:var(--muted);font-size:.88rem;padding:6px 0 10px}
 .dots{flex:0 0 40px;width:40px;min-height:40px;border:0;background:transparent;border-radius:8px;font-size:1.3rem;line-height:1;color:var(--muted);cursor:pointer;padding:0}
 .dots:active{background:var(--soft)}
 
 /* customize mode */
-.editbanner{display:flex;gap:10px;align-items:center;padding:10px 12px;margin-bottom:12px;border-radius:10px;background:var(--info-bg);border:1px solid var(--info-bd);color:var(--info-tx);font-size:.9rem}
+.editbanner{display:flex;flex-direction:column;gap:8px;align-items:stretch;padding:10px 12px;margin-bottom:12px;border-radius:10px;background:var(--info-bg);border:1px solid var(--info-bd);color:var(--info-tx);font-size:.9rem}
+.ebactions{display:flex;flex-wrap:wrap;gap:6px}
+.ebactions .btn{background:var(--card)}
+.ebactions .btn b{font-weight:750;margin-left:-2px}
 .erow{display:flex;align-items:center;gap:4px;padding:6px 0;border-bottom:1px solid var(--soft)}
 .erow:last-child{border-bottom:0}
 .erow .grow .inp{min-height:40px;padding:7px 10px}
@@ -292,9 +331,18 @@ details.more[open] > summary::before{content:"▾ "}
 .datecard .card-b{display:flex;align-items:flex-end;gap:8px}
 .datecard .field{flex:1;margin-bottom:0}
 
+/* daily inputs: half-width fields pair up even on a phone */
+.fgrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.fgrid > .field{grid-column:1/-1}
+.fgrid > .field.half{grid-column:auto}
+.fgrid > .field.half .stepper button{flex-basis:40px}
+.fgrid > .field.half .lastchip{padding:0 6px}
 @media (min-width:560px){
   .fields{grid-template-columns:repeat(2,minmax(0,1fr))}
   .fields .field.wide{grid-column:1/-1}
+  .fgrid{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .fgrid > .field{grid-column:span 2}
+  .fgrid > .field.half{grid-column:span 1}
 }
 @media (min-width:760px){
   .sheet-wrap{align-items:center;padding:24px}
@@ -325,9 +373,9 @@ details.more[open] > summary::before{content:"▾ "}
    Sections: 1 Utilities · 2 Units · 3 Numbers · 4 Formula language ·
              5 Config schema/migration · 6 Registry compiler ·
              7 Calculation · 8 Collections · 9 Templates · 10 Drafts ·
-             11 Snapshot payloads · 12 Reference tools
+             11 Snapshot payloads · 12 Reference tools · 13 Field display
    ===================================================================== */
-const APP_VERSION = '2.1.0';
+const APP_VERSION = '2.2.0';
 const SCHEMA_VERSION = 2;
 const KEY_RE = /^[a-z][a-z0-9_]{0,47}$/;
 const TAB_RE = /^[^\[\]\*\?\/\\:]{1,100}$/;
@@ -826,7 +874,10 @@ const MAPPING_ONLY_VARS = [
   { key: 'saved_at', label: 'Saved at', type: 'text', description: 'Date-time of the snapshot.' }
 ];
 const RESERVED_KEYS = new Set([...Formula.RESERVED, ...SYSTEM_VARS.map(s => s.key), ...MAPPING_ONLY_VARS.map(s => s.key)]);
-const DEFAULT_PREFS = { appTitle: 'MCL Despatch Forecast', rounding: 'truncate', decimals: 2, dateFormat: 'DD.MM.YYYY', historySize: 14, showResultsOnForecast: true, headline: null };
+const DEFAULT_PREFS = { appTitle: 'MCL Despatch Forecast', rounding: 'truncate', decimals: 2, dateFormat: 'DD.MM.YYYY', historySize: 14, showResultsOnForecast: true, headline: null, stepper: 'auto', lastValues: true };
+/** Per-field daily-screen options. null = follow the app-wide default. */
+const DEFAULT_FIELD_UI = { buttons: null, step: null, lastValue: null, half: false, placeholder: '', warnBlank: false };
+const TAG_COLORS = ['blue', 'green', 'amber', 'red', 'purple', 'teal', 'gray'];
 const DEFAULT_LINE_FORMAT = { prefix: '- ', capitalize: true, ensurePeriod: true };
 
 /** Migrations keyed by the schema version they upgrade FROM. */
@@ -881,6 +932,7 @@ function normalizeConfig(cfg) {
     f.aliases = A(f.aliases); if (f.enabled === undefined) f.enabled = true;
     if (f.type === 'select') f.options = A(f.options);
     if (f.defaultValue === undefined) f.defaultValue = f.type === 'boolean' ? false : '';
+    f.ui = Object.assign({}, DEFAULT_FIELD_UI, f.ui && typeof f.ui === 'object' ? f.ui : {});
   });
   cfg.constants.forEach(c => { c.aliases = A(c.aliases); });
   cfg.calculations.forEach(c => { c.aliases = A(c.aliases); if (c.enabled === undefined) c.enabled = true; if (c.showInSummary === undefined) c.showInSummary = true; });
@@ -889,6 +941,10 @@ function normalizeConfig(cfg) {
     c.aliases = A(c.aliases); c.defaultLines = A(c.defaultLines); if (c.enabled === undefined) c.enabled = true;
     c.format = Object.assign({}, DEFAULT_LINE_FORMAT, c.format || {});
   });
+  cfg.tags = A(cfg.tags);
+  cfg.tags.forEach(t => { if (!TAG_COLORS.includes(t.color)) t.color = 'blue'; });
+  cfg.textVars = A(cfg.textVars);
+  cfg.textVars.forEach(t => { t.aliases = A(t.aliases); if (t.enabled === undefined) t.enabled = true; if (typeof t.text !== 'string') t.text = ''; });
   cfg.adhocSections = Object.assign({ enabled: false, key: 'extra_remarks', label: 'Additional sections', headingFormat: '*{heading}*', syncToSheets: true }, cfg.adhocSections || {});
   cfg.adhocSections.format = Object.assign({}, DEFAULT_LINE_FORMAT, cfg.adhocSections.format || {});
   cfg.report = cfg.report || {};
@@ -898,7 +954,7 @@ function normalizeConfig(cfg) {
   cfg.sheets = Object.assign({ enabled: false, endpoint: '', spreadsheetUrl: '', writeSnapshotValues: true }, cfg.sheets || {});
   cfg.sheets.tabs = Object.assign({ snapshots: 'Snapshots', lines: 'ReportLines', values: 'SnapshotValues' }, cfg.sheets.tabs || {});
   cfg.sheets.cellMappings = A(cfg.sheets.cellMappings);
-  cfg.sheets.cellMappings.forEach(m => { if (m.enabled === undefined) m.enabled = true; m.valueMode = m.valueMode === 'full' ? 'full' : 'display'; });
+  cfg.sheets.cellMappings.forEach(m => { if (m.enabled === undefined) m.enabled = true; m.valueMode = ['full', 'count'].includes(m.valueMode) ? m.valueMode : 'display'; });
   return cfg;
 }
 
@@ -924,7 +980,7 @@ function compileConfig(cfg) {
     if (ids.has(o.id)) { err(area, o.id, `Internal id "${o.id}" is used twice.`); return false; }
     ids.add(o.id); return true;
   };
-  const describe = v => `${({ input: 'field', constant: 'constant', calc: 'calculation', collection: 'remarks section', system: 'system variable' })[v.kind] || v.kind} “${v.label}”`;
+  const describe = v => `${({ input: 'field', constant: 'constant', calc: 'calculation', collection: 'remarks section', tag: 'tag', text: 'custom variable', system: 'system variable' })[v.kind] || v.kind} “${v.label}”`;
   const register = v => {
     if (!KEY_RE.test(v.key || '')) { err(v.area, v.id, `${v.label || 'Item'}: key "${v.key || ''}" is invalid — use lowercase letters, digits and _, starting with a letter.`); return false; }
     if (RESERVED_KEYS.has(v.key)) { err(v.area, v.id, `${v.label}: "${v.key}" is a reserved word.`); return false; }
@@ -974,6 +1030,12 @@ function compileConfig(cfg) {
       if (f.decimals != null && !(Number.isInteger(f.decimals) && f.decimals >= 0 && f.decimals <= 6)) err('fields', f.id, `${label}: decimals must be 0–6.`);
     }
     if (f.type === 'select' && !A(f.options).length) err('fields', f.id, `${label}: a dropdown needs at least one option.`);
+    const ui = f.ui || {};
+    if (ui.step != null && ui.step !== '') {
+      if (!(Number(ui.step) > 0)) err('fields', f.id, `${label}: the −/+ step must be a number above 0.`);
+      else if (f.integer && !Number.isInteger(Number(ui.step))) err('fields', f.id, `${label}: takes whole numbers, so the −/+ step must be a whole number.`);
+    }
+    if (String(ui.placeholder || '').length > 80) err('fields', f.id, `${label}: the hint text is longer than 80 characters.`);
     register({ key: f.key, label, kind: 'input', type: f.type, area: 'fields', id: f.id, field: f, unit, unitText: f.type === 'number' ? (f.unit || '') : '', decimals: f.decimals, description: f.description, compartmentId: f.compartmentId, active: f.enabled !== false && C.cmpActive(f.compartmentId), aliases: f.aliases });
   }
   /* constants */
@@ -1012,6 +1074,21 @@ function compileConfig(cfg) {
   }
   const ad = cfg.adhocSections;
   if (ad && ad.enabled) register({ key: ad.key, label: ad.label || 'Additional sections', kind: 'collection', type: 'sections', area: 'collections', id: '__adhoc', adhoc: ad, description: 'Sections added on the Remarks screen for one day.', active: true });
+  /* tags: each one is a variable holding the remark lines that carry it */
+  C.tagById = new Map();
+  for (const t of A(cfg.tags)) {
+    if (!idOk('tags', t, 'A tag')) continue;
+    if (!String(t.label || '').trim()) err('tags', t.id, `A tag (${t.key || 'new'}) has no name.`);
+    C.tagById.set(t.id, t);
+    register({ key: t.key, label: t.label || t.key, kind: 'tag', type: 'lines', area: 'tags', id: t.id, tag: t, description: t.description || 'Remark lines tagged ' + (t.label || t.key), active: true });
+  }
+  /* custom variables: text built from other values */
+  for (const tv of A(cfg.textVars)) {
+    if (!idOk('textVars', tv, 'A custom variable')) continue;
+    if (!String(tv.label || '').trim()) err('textVars', tv.id, `A custom variable (${tv.key || 'new'}) has no name.`);
+    if (String(tv.text || '').length > 20000) err('textVars', tv.id, `${tv.label}: text is longer than 20,000 characters.`);
+    register({ key: tv.key, label: tv.label || tv.key, kind: 'text', type: 'text', area: 'textVars', id: tv.id, tv, description: tv.description, active: tv.enabled !== false, refs: [], aliases: tv.aliases });
+  }
 
   /* formulas */
   const typeEnv = {
@@ -1020,7 +1097,8 @@ function compileConfig(cfg) {
       const key = C.resolve(name), v = C.vars.get(key);
       if (!v) return undefined;
       const t = v.type === 'number' ? { k: 'num', dim: v.unit ? v.unit.dim : {} }
-        : v.type === 'boolean' ? { k: 'bool' } : v.kind === 'collection' ? { k: 'collection' } : { k: 'text', type: v.type };
+        : v.type === 'boolean' ? { k: 'bool' } : v.kind === 'collection' ? { k: 'collection' }
+          : v.kind === 'tag' ? { k: 'text', type: 'tag' } : v.kind === 'text' ? { k: 'text', type: 'custom text' } : { k: 'text', type: v.type };
       if (key !== name) t.canonical = key;
       return t;
     }
@@ -1098,6 +1176,21 @@ function compileConfig(cfg) {
     for (const e of Template.check(t.text, C)) err('report', t.id, `Report “${t.name}”: ${e}`, { templateId: t.id });
   }
   if (tpls.length && !tpls.some(t => t.id === (cfg.report && cfg.report.activeTemplateId))) err('report', null, 'The active report template does not exist.');
+  /* custom variables: check, then order so one can use another */
+  const tvs = [...C.vars.values()].filter(v => v.kind === 'text' && v.tv);
+  for (const v of tvs) {
+    for (const e of Template.check(v.tv.text, C)) err('textVars', v.id, `${v.label}: ${e}`);
+    v.refs = [...new Set(Template.refs(v.tv.text).map(k => C.resolve(k)))];
+  }
+  C.textOrder = [];
+  const tNodes = tvs.filter(v => v.active), tSet = new Set(tNodes.map(v => v.key));
+  const tDeg = new Map(tNodes.map(v => [v.key, v.refs.filter(r => tSet.has(r)).length]));
+  const tQueue = tNodes.filter(v => tDeg.get(v.key) === 0).sort((a, b) => Util.byOrder(a.tv, b.tv)).map(v => v.key);
+  while (tQueue.length) {
+    const k = tQueue.shift(); C.textOrder.push(k);
+    for (const v of tNodes) if (v.refs.includes(k)) { tDeg.set(v.key, tDeg.get(v.key) - 1); if (tDeg.get(v.key) === 0) tQueue.push(v.key); }
+  }
+  for (const v of tNodes) if (!C.textOrder.includes(v.key)) { v.cycle = true; err('textVars', v.id, `${v.label}: circular reference — it uses itself through ${v.refs.filter(r => tSet.has(r) && !C.textOrder.includes(r)).join(', ')}.`); }
   /* sheets */
   const sh = cfg.sheets || {};
   if (sh.enabled) {
@@ -1116,6 +1209,7 @@ function compileConfig(cfg) {
     const v = C.vars.get(key) || MAPPING_ONLY_VARS.find(x => x.key === key);
     if (!v) err('sheets', m.id, `Mapping ${m.tab}!${m.cell}: unknown variable "${m.key}".`);
     else if (v.kind === 'collection') err('sheets', m.id, `Mapping ${m.tab}!${m.cell}: remarks sections go to the ${tabs.lines || 'ReportLines'} tab, not a single cell.`);
+    else if (m.valueMode === 'count' && v.kind !== 'tag') err('sheets', m.id, `Mapping ${m.tab}!${m.cell}: “number of lines” only applies to tags.`);
     if (!TAB_RE.test(m.tab || '')) err('sheets', m.id, `Mapping for ${m.key}: tab name "${m.tab || ''}" is not valid.`);
     else if (sysTabs.includes(m.tab)) err('sheets', m.id, `Mapping for ${m.key}: tab "${m.tab}" is reserved for snapshot data.`);
     if (!CELL_RE.test(m.cell || '') || Util.colToNum(CELL_RE.exec(m.cell)[1]) > 18278) err('sheets', m.id, `Mapping for ${m.key}: "${m.cell || ''}" is not a single cell like B2.`);
@@ -1165,7 +1259,7 @@ function roundBase(C, v, base) {
 /** Computes every variable. opts.overrides: {key: baseValue} for formula testing. */
 function computeAll(C, draft, opts) {
   opts = opts || {};
-  const R = new Map(), fieldIssues = new Map(), issues = [];
+  const R = new Map(), fieldIssues = new Map(), issues = [], blankIssues = [];
   const now = opts.now || new Date();
   const ov = opts.overrides || {};
   R.set('report_date', Util.isISODate(draft.forecastDate) ? { ok: true, value: draft.forecastDate } : { ok: false, error: 'Forecast date is not set' });
@@ -1177,6 +1271,8 @@ function computeAll(C, draft, opts) {
       const raw = v.active ? (draft.values && draft.values[v.id] !== undefined ? draft.values[v.id] : v.field.defaultValue) : (v.field.defaultValue == null ? '' : v.field.defaultValue);
       const r = parseFieldValue(v, raw);
       if (!r.ok && v.active) fieldIssues.set(v.id, r.error);
+      if (v.active && v.field.ui && v.field.ui.warnBlank && v.field.type !== 'boolean' && String(raw == null ? '' : raw).trim() === '')
+        blankIssues.push({ id: v.id, level: 'warning', message: `“${v.label}” is blank.` });
       R.set(v.key, r);
     } else if (v.kind === 'constant') {
       if (v.key in ov) { R.set(v.key, { ok: true, value: ov[v.key] }); continue; }
@@ -1207,6 +1303,23 @@ function computeAll(C, draft, opts) {
     try { if (!Formula.evaluate(ch.ast, n => R.get(n).value)) issues.push({ id: ch.id, level: ch.level || 'warning', message: ch.message || ch.label }); }
     catch (e) { issues.push({ id: ch.id, level: 'warning', message: `${ch.label}: ${e.message}` }); }
   }
+  issues.unshift(...blankIssues);
+  /* tags: the lines carrying each tag, from every remark section */
+  for (const v of C.vars.values()) if (v.kind === 'tag') {
+    const items = lineItems(C, v, draft);
+    R.set(v.key, { ok: true, value: items.map(it => it.text).join('\n'), count: items.length });
+  }
+  /* custom variables, in dependency order */
+  const comp = { values: R };
+  for (const v of C.vars.values()) if (v.kind === 'text' && !v.active) R.set(v.key, { ok: true, value: '' });
+  for (const key of C.textOrder || []) {
+    const v = C.vars.get(key);
+    if (key in ov) { R.set(key, { ok: true, value: String(ov[key]) }); continue; }
+    const res = Template.render(C, { text: v.tv.text }, comp, draft, { keepTrailing: true });
+    R.set(key, res.errors.length ? { ok: false, error: res.errors[0].message, partial: res.text } : { ok: true, value: res.text });
+  }
+  for (const v of C.vars.values()) if (v.kind === 'text' && !R.has(v.key))
+    R.set(v.key, { ok: false, error: v.cycle ? 'Circular reference' : 'Has an error' });
   return { values: R, fieldIssues, issues };
 }
 /** Formats a computed value for display. opts: {unit, dp, mode, inUnit:{parsed,text}, fmt} */
@@ -1228,6 +1341,7 @@ function formatValue(C, v, r, opts) {
 /** Value for a spreadsheet cell (number in display unit, rounded or full). */
 function sheetValue(C, v, r, mode) {
   if (!r || !r.ok) return null;
+  if (v.kind === 'tag') return mode === 'count' ? (r.count || 0) : String(r.value || '');
   if (v.type === 'number') {
     const val = r.value / (v.unit ? v.unit.factor : 1);
     if (mode === 'full') return Num.clean(val);
@@ -1262,114 +1376,278 @@ function renderSections(sections, ad) {
     return [head, body].filter(Boolean).join('\n');
   }).filter(Boolean).join('\n');
 }
-function collectionText(v, draft) {
+function collectionText(v, draft, C) {
   if (v.active === false) return '';
+  if (v.kind === 'tag') return C ? lineItems(C, v, draft).map(it => it.text).join('\n') : '';
   if (v.adhoc) return renderSections(draft.sections, v.adhoc);
   return renderLines(draft.lines && draft.lines[v.id], v.col.format);
 }
+function tagNames(C, ids) { return Util.arr(ids).map(id => C.tagById && C.tagById.get(id)).filter(Boolean).map(t => t.label || t.key); }
+/** Groups of formatted lines for a remark section, the one-day sections or a tag: [{heading, items:[{text, plain, tags}]}] */
+function lineGroups(C, v, draft) {
+  if (!v || v.active === false || !draft) return [];
+  const item = (l, fmt) => {
+    if (!l || l.enabled === false) return null;
+    const text = formatLine(l.text, fmt);
+    return text ? { text, plain: formatLine(l.text, Object.assign({}, fmt, { prefix: '' })), tags: Util.arr(l.tags) } : null;
+  };
+  const ofLines = (lines, fmt, keep) => Util.arr(lines).filter(keep || (() => true)).map(l => item(l, fmt)).filter(Boolean);
+  if (v.kind === 'collection' && v.adhoc) return Util.arr(draft.sections).map(sec => ({ heading: String(sec.heading || '').trim(), items: ofLines(sec.lines, v.adhoc.format) }));
+  if (v.kind === 'collection') return [{ heading: null, items: ofLines(draft.lines && draft.lines[v.id], v.col.format) }];
+  if (v.kind !== 'tag') return [];
+  const has = l => Util.arr(l.tags).includes(v.id);
+  const fmt = Object.assign({}, DEFAULT_LINE_FORMAT, v.tag && v.tag.format);
+  const items = [];
+  for (const col of Util.arr(C.cfg.collections).slice().sort(Util.byOrder)) if (col.enabled !== false) items.push(...ofLines(draft.lines && draft.lines[col.id], fmt, has));
+  const ad = C.cfg.adhocSections;
+  if (ad && ad.enabled) for (const sec of Util.arr(draft.sections)) items.push(...ofLines(sec.lines, fmt, has));
+  return [{ heading: null, items }];
+}
+function lineItems(C, v, draft) { return lineGroups(C, v, draft).flatMap(g => g.items); }
+/** Text of a remark section / one-day sections / tag, with template options (count, join, tags). */
+function linesText(C, v, draft, o) {
+  o = o || {};
+  const groups = lineGroups(C, v, draft), items = groups.flatMap(g => g.items);
+  if (o.count) return String(items.length);
+  const suffix = it => (o.tags && it.tags.length ? ' [' + tagNames(C, it.tags).join(', ') + ']' : '');
+  if (o.join != null) return items.map(it => it.plain + suffix(it)).join(o.join);
+  if (v.adhoc) return groups.map(g => {
+    const head = g.heading ? String(v.adhoc.headingFormat || '*{heading}*').split('{heading}').join(g.heading) : '';
+    const body = g.items.map(it => it.text + suffix(it)).join('\n');
+    return !head && !body ? '' : [head, body].filter(Boolean).join('\n');
+  }).filter(Boolean).join('\n');
+  return items.map(it => it.text + suffix(it)).join('\n');
+}
 
-/* ---------- 9. Report layouts ----------
-   A layout is plain text with placeholders:
-     {{key}} or {{key | option | option}}   options: unit · in <unit> · <n>dp · round · truncate · fmt <date pattern>
-     {{if key}} … {{end}}                   shown only when key has content (non-zero number, non-empty text/remarks, yes)
-     {{if not key}} … {{end}}               the opposite; {{if false}} … {{end}} switches a part off
-   A line holding only {{if …}} or {{end}} produces no line of its own. */
+/* ---------- 9. Report layouts and custom variables ----------
+   A layout (or a custom variable) is plain text with placeholders:
+     {{key}} or {{key | option | option}}
+       options: unit · in <unit> · <n>dp · round · truncate · fmt <date pattern>
+                count · join "<separator>" · tags   (remark sections and tags)
+                upper · lower · or "<text if empty>"
+     {{a + b}} {{x / y | in MT | 3dp}}      a small calculation, written as in formulas
+     {{if key}} … {{else}} … {{end}}        key has content (non-zero, non-empty, yes)
+     {{if not key}} · {{if a > b}} · {{if false}}
+   Escapes in the text: \n new line · \t tab · \\ backslash · \{ and \} braces.
+   A line holding only {{if …}}, {{else}} or {{end}} produces no line of its own. */
 const Template = (() => {
   const PH = /\{\{([^{}]*)\}\}/g;
-  const DIRECTIVE_LINE = /^[ \t]*(\{\{\s*(?:if\s+[^{}]*?|end)\s*\}\})[ \t]*\r?\n/gm;
-  function placeholders(text) {
-    const out = []; let m; PH.lastIndex = 0;
-    const s = String(text == null ? '' : text);
-    while ((m = PH.exec(s))) out.push({ raw: m[0], inner: m[1], index: m.index });
+  const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
+  const ESC = { n: '\n', t: '\t', '\\': '\\', '{': '{', '}': '}' };
+  const DIRECTIVE_LINE = /^[ \t]*(\{\{\s*(?:if\s+[^{}]*?|else|end)\s*\}\})[ \t]*\r?\n/gm;
+  const OPTIONS = 'unit, in <unit>, <n>dp, round, truncate, fmt <pattern>, count, join "<separator>", tags, upper, lower, or "<text>"';
+  /** Literal text (escapes applied) and placeholders, in order. Placeholder positions refer to the raw text. */
+  function scan(text) {
+    const s = String(text == null ? '' : text), out = [];
+    let lit = '', i = 0;
+    while (i < s.length) {
+      const c = s[i];
+      if (c === '\\' && i + 1 < s.length && ESC[s[i + 1]] !== undefined) { lit += ESC[s[i + 1]]; i += 2; continue; }
+      if (c === '{' && s[i + 1] === '{') {
+        const close = s.indexOf('}}', i + 2);
+        if (close >= 0 && !/[{}]/.test(s.slice(i + 2, close))) {
+          if (lit) { out.push({ t: 'lit', s: lit }); lit = ''; }
+          out.push({ t: 'ph', inner: s.slice(i + 2, close), raw: s.slice(i, close + 2), index: i, end: close + 2 });
+          i = close + 2; continue;
+        }
+      }
+      lit += c; i++;
+    }
+    if (lit) out.push({ t: 'lit', s: lit });
     return out;
+  }
+  function placeholders(text) { return scan(text).filter(p => p.t === 'ph'); }
+  function splitPipes(inner) {
+    const parts = []; let cur = '', q = false;
+    for (let i = 0; i < inner.length; i++) {
+      const c = inner[i];
+      if (q && c === '\\' && i + 1 < inner.length) { cur += c + inner[i + 1]; i++; continue; }
+      if (c === '"') q = !q;
+      if (c === '|' && !q) { parts.push(cur); cur = ''; continue; }
+      cur += c;
+    }
+    parts.push(cur);
+    return parts;
+  }
+  function splitSpec(inner) { const parts = splitPipes(String(inner)); const head = parts[0].trim(); return { head, key: head, mods: parts.slice(1).map(x => x.trim()) }; }
+  function arg(raw) {
+    const t = String(raw == null ? '' : raw).trim();
+    if (t.length >= 2 && t[0] === '"' && t[t.length - 1] === '"') return t.slice(1, -1).replace(/\\(.)/g, (m, c) => (c === 'n' ? '\n' : c === 't' ? '\t' : c));
+    return t;
   }
   function tag(inner) {
     const t = String(inner).trim();
     if (t === 'end') return { kind: 'end' };
-    const m = /^if\s+(not\s+)?([A-Za-z_][A-Za-z0-9_]*)$/.exec(t);
-    if (m) return { kind: 'if', negate: !!m[1], key: m[2] };
-    if (/^if\b/.test(t)) return { kind: 'bad', error: `“{{${t}}}” — write {{if key}} or {{if not key}}` };
+    if (t === 'else') return { kind: 'else' };
+    const m = /^if\s+(not\s+)?([\s\S]+)$/.exec(t);
+    if (m) { const cond = m[2].trim(); return IDENT.test(cond) ? { kind: 'if', negate: !!m[1], key: cond } : { kind: 'if', negate: !!m[1], expr: cond }; }
+    if (/^if\b/.test(t)) return { kind: 'bad', error: `“{{${t}}}” — write {{if key}}, {{if not key}} or {{if a > b}}` };
     return { kind: 'value' };
   }
-  function splitSpec(inner) { const parts = String(inner).split('|').map(x => x.trim()); return { key: parts[0], mods: parts.slice(1) }; }
-  /** The variable key a placeholder refers to (value or condition), or null. */
-  function refKey(inner) { const t = tag(inner); return t.kind === 'if' ? t.key : t.kind === 'value' ? splitSpec(inner).key : null; }
+  /** Variable names a placeholder uses. */
+  function refsOf(inner) {
+    const t = tag(inner);
+    if (t.kind === 'if') return t.key ? [t.key] : Formula.looseRefs(t.expr);
+    if (t.kind !== 'value') return [];
+    const { head } = splitSpec(inner);
+    return IDENT.test(head) ? [head] : Formula.looseRefs(head);
+  }
+  function refKey(inner) { return refsOf(inner)[0] || null; }
+  function refs(text) { const s = new Set(); for (const p of placeholders(text)) refsOf(p.inner).forEach(k => s.add(k)); return [...s]; }
+  function compileExpr(src, C) {
+    C._expr = C._expr || new Map();
+    if (C._expr.has(src)) return C._expr.get(src);
+    let res;
+    try { const ast = Formula.parse(src); const t = Formula.check(ast, C.typeEnv); res = { ok: true, ast, t, refs: Formula.refs(ast) }; }
+    catch (e) { res = { ok: false, error: `{{${String(src).trim()}}}: ${e.message}` }; }
+    C._expr.set(src, res);
+    return res;
+  }
+  const LINES = v => v.kind === 'collection' || v.kind === 'tag';
   function compileSpec(inner, C) {
-    const { key: k0, mods } = splitSpec(inner);
-    if (!k0) return { ok: false, error: 'Empty placeholder {{ }}' };
-    const key = C.resolve(k0), v = C.vars.get(key);
-    if (!v) return { ok: false, error: `Unknown variable "${k0}"` };
-    const o = {};
+    const { head, mods } = splitSpec(inner);
+    const fail = error => ({ ok: false, error });
+    if (!head) return fail('Empty placeholder {{ }}');
+    let s;
+    if (IDENT.test(head)) {
+      const key = C.resolve(head), v = C.vars.get(key);
+      if (!v) return fail(`Unknown variable "${head}"`);
+      s = { ok: true, key, v, type: v.type, dim: v.unit ? v.unit.dim : null, opts: {} };
+    } else {
+      const ex = compileExpr(head, C);
+      if (!ex.ok) return ex;
+      let guess = null;
+      if (ex.t.k === 'num') for (const k of ex.refs) { const rv = C.vars.get(k); if (rv && rv.type === 'number' && rv.unit && Units.eq(rv.unit.dim, ex.t.dim)) { guess = rv; break; } }
+      s = { ok: true, expr: ex.ast, refs: ex.refs, type: ex.t.k === 'num' ? 'number' : 'boolean', dim: ex.t.k === 'num' ? ex.t.dim : null, guess, opts: {} };
+    }
+    const o = s.opts, isNum = s.type === 'number', isLines = !!(s.v && LINES(s.v));
     for (const m of mods) {
       let mm;
-      if (m === 'unit') { if (v.type !== 'number') return { ok: false, error: `"unit" only applies to numbers (${k0})` }; o.unit = true; }
-      else if ((mm = /^(\d)\s*dp$/.exec(m))) { if (v.type !== 'number') return { ok: false, error: `"${m}" only applies to numbers (${k0})` }; o.dp = Number(mm[1]); }
-      else if (m === 'round' || m === 'truncate' || m === 'trunc') { o.mode = m === 'round' ? 'round' : 'truncate'; }
+      if (!m) return fail(`Empty option in {{${String(inner).trim()}}}`);
+      if (m === 'unit') { if (!isNum) return fail(`"unit" only applies to numbers (${head})`); o.unit = true; }
+      else if ((mm = /^(\d)\s*dp$/.exec(m))) { if (!isNum) return fail(`"${m}" only applies to numbers (${head})`); o.dp = Number(mm[1]); }
+      else if (m === 'round' || m === 'truncate' || m === 'trunc') o.mode = m === 'round' ? 'round' : 'truncate';
       else if ((mm = /^in\s+(.+)$/.exec(m))) {
-        if (v.type !== 'number' || !v.unit) return { ok: false, error: `"${m}" only applies to numbers with units (${k0})` };
+        if (!isNum) return fail(`"${m}" only applies to numbers (${head})`);
         const u = C.units.parse(mm[1]);
-        if (!u.ok) return { ok: false, error: `${k0}: ${u.error}` };
-        if (!Units.eq(u.dim, v.unit.dim)) return { ok: false, error: `${k0} is ${C.units.dimName(v.unit.dim)} and cannot be shown in ${mm[1]}` };
+        if (!u.ok) return fail(`${head}: ${u.error}`);
+        if (!s.dim || !Units.eq(u.dim, s.dim)) return fail(`${head} is ${s.dim ? C.units.dimName(s.dim) : 'a plain number'} and cannot be shown in ${mm[1].trim()}`);
         o.inUnit = { parsed: u, text: mm[1].trim() };
       }
-      else if ((mm = /^fmt\s+(.+)$/.exec(m))) { if (v.type !== 'date') return { ok: false, error: `"fmt" only applies to dates (${k0})` }; o.fmt = mm[1]; }
-      else return { ok: false, error: `Unknown option "${m}" in {{${inner.trim()}}}. Options: unit, in <unit>, <n>dp, round, truncate, fmt <pattern>` };
+      else if ((mm = /^fmt\s+(.+)$/.exec(m))) { if (s.type !== 'date') return fail(`"fmt" only applies to dates (${head})`); o.fmt = mm[1]; }
+      else if (m === 'count') { if (!isLines) return fail(`"count" applies to remark sections and tags (${head})`); o.count = true; }
+      else if ((mm = /^join(?:\s+([\s\S]*))?$/.exec(m))) { if (!isLines) return fail(`"join" applies to remark sections and tags (${head})`); o.join = mm[1] == null || !mm[1].trim() ? ', ' : arg(mm[1]); }
+      else if (m === 'tags') { if (!isLines) return fail(`"tags" applies to remark sections (${head})`); o.tags = true; }
+      else if (m === 'upper' || m === 'lower') o.case = m;
+      else if ((mm = /^or(?:\s+([\s\S]*))?$/.exec(m))) o.or = mm[1] == null ? '' : arg(mm[1]);
+      else return fail(`Unknown option "${m}" in {{${String(inner).trim()}}}. Options: ${OPTIONS}`);
     }
-    return { ok: true, key, v, opts: o };
+    return s;
   }
-  /** Problems in a layout text (unknown keys, bad options, unbalanced if/end). */
+  /** Problems in a layout or custom variable (unknown names, bad options, unbalanced if/else/end). */
   function check(text, C) {
-    const errs = []; let depth = 0;
+    const errs = [], stack = [];
     for (const ph of placeholders(text)) {
       const t = tag(ph.inner);
       if (t.kind === 'bad') errs.push(t.error);
-      else if (t.kind === 'end') { if (--depth < 0) { errs.push('{{end}} without a matching {{if …}}'); depth = 0; } }
-      else if (t.kind === 'if') { depth++; if (t.key !== 'true' && t.key !== 'false' && !C.vars.has(C.resolve(t.key))) errs.push(`Unknown variable "${t.key}" in {{if}}`); }
-      else { const s = compileSpec(ph.inner, C); if (!s.ok) errs.push(s.error); }
+      else if (t.kind === 'end') { if (!stack.length) errs.push('{{end}} without a matching {{if …}}'); else stack.pop(); }
+      else if (t.kind === 'else') { if (!stack.length) errs.push('{{else}} without a matching {{if …}}'); else if (stack[stack.length - 1]) errs.push('An {{if …}} has two {{else}}'); else stack[stack.length - 1] = true; }
+      else if (t.kind === 'if') {
+        stack.push(false);
+        if (t.key) { if (t.key !== 'true' && t.key !== 'false' && !C.vars.has(C.resolve(t.key))) errs.push(`Unknown variable "${t.key}" in {{if}}`); }
+        else { const ex = compileExpr(t.expr, C); if (!ex.ok) errs.push(ex.error); }
+      }
+      else { const sp = compileSpec(ph.inner, C); if (!sp.ok) errs.push(sp.error); }
     }
-    if (depth > 0) errs.push(`${depth} {{if …}} without a matching {{end}}`);
+    if (stack.length) errs.push(`${stack.length} {{if …}} without a matching {{end}}`);
     return [...new Set(errs)];
   }
-  function truthy(key, C, comp, draft) {
-    if (key === 'true') return true;
-    if (key === 'false') return false;
-    const v = C.vars.get(C.resolve(key));
+  const getter = (C, comp) => n => { const r = comp.values.get(n); if (!r || !r.ok) { const vv = C.vars.get(n); throw new Error(`${vv ? vv.label : n}: ${r ? r.error : 'not available'}`); } return r.value; };
+  function truthy(t, C, comp, draft) {
+    if (t.expr) {
+      const ex = compileExpr(t.expr, C);
+      if (!ex.ok) return false;
+      try { const val = Formula.evaluate(ex.ast, getter(C, comp)); return typeof val === 'number' ? Math.abs(val) > 1e-12 : !!val; } catch (e) { return true; }
+    }
+    if (t.key === 'true') return true;
+    if (t.key === 'false') return false;
+    const v = C.vars.get(C.resolve(t.key));
     if (!v) return false;
-    if (v.kind === 'collection') return !!collectionText(v, draft);
+    if (LINES(v)) return lineItems(C, v, draft).length > 0;
     const r = comp.values.get(v.key);
     if (!r || !r.ok) return true;
     if (v.type === 'number') return Math.abs(r.value) > 1e-12;
     if (v.type === 'boolean') return !!r.value;
     return String(r.value == null ? '' : r.value) !== '';
   }
-  function render(C, tpl, comp, draft) {
+  function produce(s, C, comp, draft) {
+    const o = s.opts;
+    let txt = null, error = null;
+    if (s.v && LINES(s.v)) txt = linesText(C, s.v, draft, o);
+    else if (s.expr) {
+      try {
+        const val = Formula.evaluate(s.expr, getter(C, comp));
+        if (s.type === 'boolean') txt = val ? 'Yes' : 'No';
+        else {
+          if (typeof val !== 'number' || !Number.isFinite(val)) throw new Error('the result is not a number');
+          const unitP = o.inUnit ? o.inUnit.parsed : s.guess ? s.guess.unit : { factor: 1 };
+          const unitText = o.inUnit ? o.inUnit.text : s.guess ? s.guess.unitText : Units.isNone(s.dim) ? '' : C.units.dimLabel(s.dim);
+          const dp = o.dp != null ? o.dp : !o.inUnit && s.guess && s.guess.decimals != null ? s.guess.decimals : C.prefs.decimals;
+          txt = Num.format(val / unitP.factor, dp, o.mode || C.prefs.rounding);
+          if (o.unit && unitText) txt += ' ' + unitText;
+        }
+      } catch (e) { error = e.message; }
+    } else {
+      const r = comp.values.get(s.key);
+      txt = formatValue(C, s.v, r, o);
+      if (txt == null) error = `${s.v.label}: ${r ? r.error : 'not available'}`;
+    }
+    if (error != null) return o.or != null ? { text: o.or } : { error, key: s.key };
+    if (o.case === 'upper') txt = txt.toUpperCase(); else if (o.case === 'lower') txt = txt.toLowerCase();
+    if (txt === '' && o.or != null) txt = o.or;
+    return { text: txt };
+  }
+  function render(C, tpl, comp, draft, ropts) {
+    ropts = ropts || {};
     const errors = [];
     const src = String((tpl && tpl.text) || '').replace(DIRECTIVE_LINE, '$1');
     const stack = [];
-    const visible = () => stack.every(Boolean);
-    let out = '', last = 0, m;
-    PH.lastIndex = 0;
-    while ((m = PH.exec(src))) {
-      if (visible()) out += src.slice(last, m.index);
-      last = PH.lastIndex;
-      const t = tag(m[1]);
-      if (t.kind === 'if') { stack.push(visible() && (truthy(t.key, C, comp, draft) !== t.negate)); continue; }
+    const visible = () => stack.every(f => (f.inElse ? !f.cond : f.cond));
+    let out = '';
+    for (const part of scan(src)) {
+      if (part.t === 'lit') { if (visible()) out += part.s; continue; }
+      const t = tag(part.inner);
+      if (t.kind === 'if') { const vis = visible(); stack.push({ cond: vis ? truthy(t, C, comp, draft) !== t.negate : false, inElse: false }); continue; }
+      if (t.kind === 'else') { if (stack.length) stack[stack.length - 1].inElse = true; else errors.push({ message: '{{else}} without a matching {{if …}}' }); continue; }
       if (t.kind === 'end') { if (stack.length) stack.pop(); else errors.push({ message: '{{end}} without a matching {{if …}}' }); continue; }
       if (!visible()) continue;
-      if (t.kind === 'bad') { errors.push({ message: t.error }); out += '⚠' + m[1].trim(); continue; }
-      const s = compileSpec(m[1], C);
-      if (!s.ok) { errors.push({ message: s.error }); out += '⚠' + m[1].trim(); continue; }
-      if (s.v.kind === 'collection') { out += collectionText(s.v, draft); continue; }
-      const r = comp.values.get(s.key);
-      const txt = formatValue(C, s.v, r, s.opts);
-      if (txt == null) { errors.push({ key: s.key, message: `${s.v.label}: ${r ? r.error : 'not available'}` }); out += '⚠' + s.key; continue; }
-      out += txt;
+      if (t.kind === 'bad') { errors.push({ message: t.error }); out += '⚠' + part.inner.trim(); continue; }
+      const sp = compileSpec(part.inner, C);
+      if (!sp.ok) { errors.push({ message: sp.error }); out += '⚠' + part.inner.trim(); continue; }
+      const res = produce(sp, C, comp, draft);
+      if (res.error != null) { errors.push({ key: sp.key, message: res.error }); out += '⚠' + (sp.key || part.inner.trim()); continue; }
+      out += res.text;
     }
-    if (visible()) out += src.slice(last);
     if (stack.length) errors.push({ message: 'A {{if …}} has no matching {{end}}' });
-    return { text: out.replace(/\s+$/, ''), errors };
+    return { text: ropts.keepTrailing ? out : out.replace(/\s+$/, ''), errors };
   }
-  return { placeholders, splitSpec, refKey, tag, compileSpec, check, render, PH };
+  function renameInner(inner, from, to) {
+    const t = tag(inner);
+    if (t.kind === 'if') { const m = /^(\s*if\s+(?:not\s+)?)([\s\S]*)$/.exec(inner); return m ? m[1] + Formula.renameIdent(m[2], from, to) : inner; }
+    if (t.kind !== 'value') return inner;
+    const parts = splitPipes(inner); parts[0] = Formula.renameIdent(parts[0], from, to); return parts.join('|');
+  }
+  /** Renames a variable everywhere in a text, leaving everything else untouched. */
+  function rename(text, from, to) {
+    const s = String(text == null ? '' : text); let out = '', last = 0, n = 0;
+    for (const p of placeholders(s)) {
+      const inner2 = renameInner(p.inner, from, to);
+      if (inner2 === p.inner) continue;
+      out += s.slice(last, p.index) + '{{' + inner2 + '}}'; last = p.end; n++;
+    }
+    return { text: out + s.slice(last), n };
+  }
+  return { placeholders, scan, splitSpec, refKey, refsOf, refs, tag, compileSpec, check, render, rename, PH, OPTIONS };
 })();
 function activeTemplate(cfg, draft) {
   const ts = Util.arr(cfg.report && cfg.report.templates);
@@ -1378,7 +1656,7 @@ function activeTemplate(cfg, draft) {
 }
 
 /* ---------- 10. Drafts (daily operational data) ---------- */
-function freshLines(lines) { return Util.arr(lines).map(l => ({ id: Util.uid('ln'), text: String(l.text || ''), enabled: l.enabled !== false })); }
+function freshLines(lines) { return Util.arr(lines).map(l => ({ id: Util.uid('ln'), text: String(l.text || ''), enabled: l.enabled !== false, tags: Util.arr(l.tags).slice() })); }
 function newDraft(cfg, opts) {
   opts = opts || {};
   const nowIso = new Date().toISOString();
@@ -1414,19 +1692,20 @@ function buildSnapshot(C, draft, comp, reportText, generatedText, now) {
   const savedAt = now.toISOString();
   const values = [];
   for (const v of C.vars.values()) {
-    if (!['input', 'constant', 'calc', 'system'].includes(v.kind)) continue;
+    if (!['input', 'constant', 'calc', 'system', 'tag', 'text'].includes(v.kind)) continue;
     if (v.kind === 'system' && v.key !== 'report_date') continue;
     const r = comp.values.get(v.key);
+    if (v.kind === 'tag') { values.push({ key: v.key, label: v.label, kind: 'tag', unit: 'lines', value: r.count, display: r.value, ok: true, error: '' }); continue; }
     values.push({ key: v.key, label: v.label, kind: v.kind, unit: v.unitText || '', value: sheetValue(C, v, r, 'full'), display: formatValue(C, v, r) == null ? '' : formatValue(C, v, r), ok: !!(r && r.ok), error: r && !r.ok ? r.error : '' });
   }
   const lines = [];
   for (const col of Util.arr(cfg.collections)) {
     if (col.enabled === false || col.syncToSheets === false) continue;
-    Util.arr(draft.lines[col.id]).forEach((l, i) => lines.push({ collectionKey: col.key, collectionLabel: col.label, lineId: l.id, order: i + 1, text: l.text, enabled: l.enabled !== false }));
+    Util.arr(draft.lines[col.id]).forEach((l, i) => lines.push({ collectionKey: col.key, collectionLabel: col.label, lineId: l.id, order: i + 1, text: l.text, enabled: l.enabled !== false, tags: tagNames(C, l.tags).join(', ') }));
   }
   const ad = cfg.adhocSections;
   if (ad && ad.enabled && ad.syncToSheets !== false)
-    Util.arr(draft.sections).forEach(s => Util.arr(s.lines).forEach((l, i) => lines.push({ collectionKey: ad.key + '.' + s.id, collectionLabel: s.heading, lineId: l.id, order: i + 1, text: l.text, enabled: l.enabled !== false })));
+    Util.arr(draft.sections).forEach(s => Util.arr(s.lines).forEach((l, i) => lines.push({ collectionKey: ad.key + '.' + s.id, collectionLabel: s.heading, lineId: l.id, order: i + 1, text: l.text, enabled: l.enabled !== false, tags: tagNames(C, l.tags).join(', ') })));
   const special = { report_id: reportId, report_text: reportText, saved_at: savedAt };
   const cells = [], skipped = [];
   for (const m of Util.arr(cfg.sheets.cellMappings)) {
@@ -1438,7 +1717,7 @@ function buildSnapshot(C, draft, comp, reportText, generatedText, now) {
     if (val == null) skipped.push({ key, tab: m.tab, cell: m.cell, reason: r && r.error ? r.error : 'not available' });
     else cells.push({ tab: m.tab, cell: m.cell, key, value: val });
   }
-  const contentHash = Util.hash(JSON.stringify([draft.forecastDate, values.map(x => [x.key, x.value]), lines.map(l => [l.collectionKey, l.text, l.enabled]), reportText]));
+  const contentHash = Util.hash(JSON.stringify([draft.forecastDate, values.map(x => [x.key, x.value]), lines.map(l => [l.collectionKey, l.text, l.enabled, l.tags]), reportText]));
   const payload = {
     app: 'mcl-forecast', protocol: 1, action: 'saveSnapshot', requestId: Util.uid('rq'),
     tabs: Object.assign({}, cfg.sheets.tabs), writeValues: cfg.sheets.writeSnapshotValues !== false,
@@ -1455,7 +1734,9 @@ function findReferences(cfg, key, aliases) {
   for (const c of Util.arr(cfg.calculations)) if (c.key !== key && Formula.looseRefs(c.formula).some(n => names.has(n))) out.push({ area: 'calculations', id: c.id, label: `Calculation “${c.label}”` });
   for (const c of Util.arr(cfg.checks)) if (Formula.looseRefs(c.condition).some(n => names.has(n))) out.push({ area: 'checks', id: c.id, label: `Check “${c.label}”` });
   for (const t of Util.arr(cfg.report && cfg.report.templates))
-    if (Template.placeholders(t.text).some(ph => names.has(Template.refKey(ph.inner)))) out.push({ area: 'report', id: t.id, label: `Report layout “${t.name}”` });
+    if (Template.refs(t.text).some(n => names.has(n))) out.push({ area: 'report', id: t.id, label: `Report layout “${t.name}”` });
+  for (const tv of Util.arr(cfg.textVars))
+    if (tv.key !== key && Template.refs(tv.text).some(n => names.has(n))) out.push({ area: 'textVars', id: tv.id, label: `Custom variable “${tv.label}”` });
   for (const m of Util.arr(cfg.sheets && cfg.sheets.cellMappings)) if (names.has(m.key)) out.push({ area: 'sheets', id: m.id, label: `Sheets mapping ${m.tab}!${m.cell}` });
   return out;
 }
@@ -1463,14 +1744,9 @@ function renameKeyEverywhere(cfg, from, to) {
   let n = 0;
   for (const c of Util.arr(cfg.calculations)) { const f2 = Formula.renameIdent(c.formula, from, to); if (f2 !== c.formula) { c.formula = f2; n++; } }
   for (const c of Util.arr(cfg.checks)) { const f2 = Formula.renameIdent(c.condition, from, to); if (f2 !== c.condition) { c.condition = f2; n++; } }
-  for (const t of Util.arr(cfg.report && cfg.report.templates)) {
-    t.text = String(t.text || '').replace(Template.PH, (m, inner) => {
-      if (Template.refKey(inner) !== from) return m;
-      n++;
-      const tg = Template.tag(inner);
-      if (tg.kind === 'if') return `{{if ${tg.negate ? 'not ' : ''}${to}}}`;
-      const parts = inner.split('|'); parts[0] = parts[0].replace(from, to); return '{{' + parts.join('|') + '}}';
-    });
+  for (const t of Util.arr(cfg.report && cfg.report.templates).concat(Util.arr(cfg.textVars))) {
+    const r = Template.rename(t.text, from, to);
+    if (r.n) { t.text = r.text; n += r.n; }
   }
   for (const m of Util.arr(cfg.sheets && cfg.sheets.cellMappings)) if (m.key === from) { m.key = to; n++; }
   if (cfg.preferences && Array.isArray(cfg.preferences.headline)) cfg.preferences.headline = cfg.preferences.headline.map(k => (k === from ? to : k));
@@ -1478,7 +1754,7 @@ function renameKeyEverywhere(cfg, from, to) {
 }
 function allKeys(cfg) {
   const s = new Set(RESERVED_KEYS);
-  for (const list of [cfg.fields, cfg.constants, cfg.calculations, cfg.collections]) for (const x of Util.arr(list)) { s.add(x.key); Util.arr(x.aliases).forEach(a => s.add(a)); }
+  for (const list of [cfg.fields, cfg.constants, cfg.calculations, cfg.collections, cfg.tags, cfg.textVars]) for (const x of Util.arr(list)) { s.add(x.key); Util.arr(x.aliases).forEach(a => s.add(a)); }
   if (cfg.adhocSections && cfg.adhocSections.enabled) s.add(cfg.adhocSections.key);
   return s;
 }
@@ -1502,7 +1778,21 @@ function reconcileLines(old, texts) {
   return out;
 }
 
-const Engine = { APP_VERSION, SCHEMA_VERSION, KEY_RE, TAB_RE, CELL_RE, Util, Units, Num, Formula, Template, SYSTEM_VARS, MAPPING_ONLY_VARS, RESERVED_KEYS, migrateConfig, normalizeConfig, compileConfig, computeAll, formatValue, sheetValue, parseFieldValue, formatLine, renderLines, renderSections, collectionText, activeTemplate, newDraft, ensureDraftShape, draftHasContent, buildSnapshot, findReferences, renameKeyEverywhere, allKeys, reconcileLines, headlineKeys, Migrations };
+/* ---------- 13. Field display on the daily screen ---------- */
+/** The −/+ buttons, step, ↺ chip and layout of a field, with app-wide defaults applied. */
+function fieldUi(prefs, f) {
+  const u = Object.assign({}, DEFAULT_FIELD_UI, (f && f.ui) || {});
+  const p = Object.assign({}, DEFAULT_PREFS, prefs || {});
+  const num = f.type === 'number';
+  const wholeNonNeg = num && f.integer && f.min != null && f.min !== '' && Number(f.min) >= 0;
+  const buttons = !num ? false : u.buttons == null ? (p.stepper === 'all' ? true : p.stepper === 'off' ? false : wholeNonNeg) : !!u.buttons;
+  const dp = f.integer ? 0 : f.decimals != null ? f.decimals : p.decimals;
+  const step = Number(u.step) > 0 ? Number(u.step) : f.integer ? 1 : Math.pow(10, -dp);
+  const lastValue = f.type === 'boolean' ? false : u.lastValue == null ? p.lastValues !== false : !!u.lastValue;
+  return { buttons, step, stepDp: Math.max(dp, (String(step).split('.')[1] || '').length), lastValue, half: !!u.half, placeholder: String(u.placeholder || ''), warnBlank: !!u.warnBlank };
+}
+
+const Engine = { APP_VERSION, TAG_COLORS, DEFAULT_FIELD_UI, fieldUi, lineItems, linesText, tagNames, SCHEMA_VERSION, KEY_RE, TAB_RE, CELL_RE, Util, Units, Num, Formula, Template, SYSTEM_VARS, MAPPING_ONLY_VARS, RESERVED_KEYS, migrateConfig, normalizeConfig, compileConfig, computeAll, formatValue, sheetValue, parseFieldValue, formatLine, renderLines, renderSections, collectionText, activeTemplate, newDraft, ensureDraftShape, draftHasContent, buildSnapshot, findReferences, renameKeyEverywhere, allKeys, reconcileLines, headlineKeys, Migrations };
 if (typeof module !== 'undefined' && module.exports) module.exports = Engine;
 
 /* =====================================================================
@@ -1558,8 +1848,17 @@ const ICON_PATHS = {
   cloud: '<path d="M7 18a5 5 0 0 1-.6-10A6 6 0 0 1 18 9a4 4 0 0 1-1 9"/><path d="M12 12v8M9 15l3-3 3 3"/>',
   pin: '<path d="M12 17v5"/><path d="M8 3h8l-1 6 3 3v2H6v-2l3-3-1-6z"/>',
   more: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
-  reset: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>'
+  reset: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
+  tag: '<path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
+  layers: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>'
 };
+/** Light / Dark / Device theme (this phone only). */
+function applyTheme() {
+  const t = S.device && S.device.theme;
+  if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t); else document.documentElement.removeAttribute('data-theme');
+  const meta = document.querySelector('meta[name=theme-color]');
+  if (meta) meta.setAttribute('content', getComputedStyle(document.documentElement).getPropertyValue('--header').trim() || '#3e434b');
+}
 const svgIcon = name => '<svg viewBox="0 0 24 24" aria-hidden="true">' + (ICON_PATHS[name] || '') + '</svg>';
 const icon = name => h('span', { class: 'ico', svg: svgIcon(name) });
 /** A square icon button with an accessible name and tooltip. */
@@ -1569,7 +1868,7 @@ function iconBtn(name, label, onclick, cls, attrs) {
 const buzz = ms => { try { if (navigator.vibrate) navigator.vibrate(ms || 12); } catch (e) { /* ignore */ } };
 
 /* ---------- Storage (localStorage, failure-tolerant) ---------- */
-const K = { config: 'mclfc.config', working: 'mclfc.working', cfgHistory: 'mclfc.cfgHistory', defaults: 'mclfc.defaultsCache', draft: 'mclfc.draft', history: 'mclfc.history', device: 'mclfc.device', pending: 'mclfc.pending', broken: 'mclfc.brokenConfig' };
+const K = { config: 'mclfc.config', working: 'mclfc.working', cfgHistory: 'mclfc.cfgHistory', defaults: 'mclfc.defaultsCache', draft: 'mclfc.draft', history: 'mclfc.history', device: 'mclfc.device', pending: 'mclfc.pending', broken: 'mclfc.brokenConfig', setups: 'mclfc.setups', defaultSetup: 'mclfc.defaultSetup' };
 const Store = {
   ok: (() => { try { const k = '__mclfc_t'; localStorage.setItem(k, '1'); localStorage.removeItem(k); return true; } catch (e) { return false; } })(),
   get(key, fb) { try { const s = localStorage.getItem(key); return s == null ? fb : JSON.parse(s); } catch (e) { return fb; } },
@@ -1589,7 +1888,7 @@ const S = {
   defaults: null, defaultsSource: 'none', defaultsError: null,
   config: null, C: null, working: null, WC: null,
   draft: null, comp: null, report: { text: '', errors: [] },
-  settingsApi: null, inlineDirty: false, editingReport: false, syncing: false,
+  settingsApi: null, setupsApi: null, inlineDirty: false, editingReport: false, syncing: false,
   device: Object.assign({ accessKey: '', collapsed: {} }, Store.get(K.device, {})),
   notices: [], live: []
 };
@@ -1870,6 +2169,8 @@ function notice(level, text, actions) { S.notices.push({ level, text, actions })
 
 /* ---------- Boot ---------- */
 async function boot() {
+  applyTheme();
+  if (window.matchMedia) { const mq = window.matchMedia('(prefers-color-scheme: dark)'); const f = () => { if (!S.device.theme) applyTheme(); }; mq.addEventListener ? mq.addEventListener('change', f) : mq.addListener && mq.addListener(f); }
   renderShell();
   if (!Store.ok) notice('warn', 'This browser is not allowing the app to save data (private mode or storage blocked). Your work will be lost when the page closes.');
   try {
@@ -1945,7 +2246,7 @@ function renderFatal() {
    same screen in place; Done keeps the changes (with Undo), Cancel drops them.
    ===================================================================== */
 const byOrder = _U.byOrder;
-const fresh = lines => (lines || []).map(l => ({ id: _U.uid('ln'), text: String(l.text || ''), enabled: l.enabled !== false }));
+const fresh = lines => (lines || []).map(l => ({ id: _U.uid('ln'), text: String(l.text || ''), enabled: l.enabled !== false, tags: _U.arr(l.tags).slice() }));
 const setDraftValue = (fid, val) => { S.draft.values[fid] = val; saveDraft(); recompute(); };
 const DESKTOP = window.matchMedia ? window.matchMedia('(min-width:900px)') : { matches: false, addEventListener() {} };
 DESKTOP.addEventListener && DESKTOP.addEventListener('change', () => { if (S.placeCards) S.placeCards(); });
@@ -1968,14 +2269,14 @@ function previousDraft() { return Store.get(K.history, []).find(d => d && d.id !
 function recentLines(col) {
   const now = new Set(Util_lines(S.draft.lines[col.id]).map(t => t.toLowerCase()));
   const seen = new Set(), out = [];
-  // Lines that were left out on a day still count: they are often wanted again later.
-  const anyText = lines => _U.arr(lines).filter(l => l && String(l.text || '').trim()).map(l => String(l.text).trim());
-  for (const d of Store.get(K.history, []).slice(0, 14)) for (const l of anyText(d && d.lines && d.lines[col.id])) {
-    const k = l.toLowerCase();
-    if (now.has(k) || seen.has(k)) continue;
-    seen.add(k); out.push(l);
-  }
-  for (const l of Util_lines(col.defaultLines)) { const k = l.toLowerCase(); if (!now.has(k) && !seen.has(k)) { seen.add(k); out.push(l); } }
+  // Lines that were left out on a day still count: they are often wanted again later. Tags come along.
+  const take = l => {
+    const text = String((l && l.text) || '').trim(), k = text.toLowerCase();
+    if (!text || now.has(k) || seen.has(k)) return;
+    seen.add(k); out.push({ text, tags: _U.arr(l.tags).filter(id => S.config.tags.some(t => t.id === id)) });
+  };
+  for (const d of Store.get(K.history, []).slice(0, 14)) _U.arr(d && d.lines && d.lines[col.id]).forEach(take);
+  _U.arr(col.defaultLines).forEach(take);
   return out.slice(0, 15);
 }
 function Util_lines(lines) { return _U.arr(lines).filter(l => l && l.enabled !== false && String(l.text || '').trim()).map(l => String(l.text).trim()); }
@@ -2007,7 +2308,9 @@ function dailyView() {
   left.appendChild(h('section', { class: 'card datecard' }, h('div', { class: 'card-b' },
     h('div', { class: 'field' }, h('label', { for: 'forecastDate' }, 'Forecast date'), dateInp, savedNote),
     iconBtn('more', 'New forecast, recent drafts', forecastMenu, '', { id: 'forecastMenu', style: { width: '46px', height: '46px', flexBasis: '46px' } }))));
-  S.live.push(() => { savedNote.textContent = 'Saved on this phone' + (S.draft.updatedAt ? ' · ' + fmtTime(S.draft.updatedAt) : ''); });
+  const st = screenSetup();
+  const setupNote = st.kind === 'default' ? '' : ' · Setup: ' + st.label;
+  S.live.push(() => { savedNote.textContent = 'Saved on this phone' + (S.draft.updatedAt ? ' · ' + fmtTime(S.draft.updatedAt) : '') + setupNote; });
   const prev = previousDraft();
   let shown = 0;
   for (const c of cfg.compartments.filter(x => !x.parentId).sort(byOrder)) { const el = compartmentCard(c, 0, prev); if (el) { left.appendChild(el); shown++; } }
@@ -2059,7 +2362,7 @@ function compartmentCard(c, depth, prev) {
   const fields = S.config.fields.filter(f => f.compartmentId === c.id && f.enabled !== false).sort(byOrder);
   const kids = S.config.compartments.filter(x => x.parentId === c.id).sort(byOrder).map(x => compartmentCard(x, depth + 1, prev)).filter(Boolean);
   if (!fields.length && !kids.length) return null;
-  const inner = [fields.length ? h('div', { class: 'fields' }, fields.map(f => fieldControl(f, prev))) : null, kids];
+  const inner = [fields.length ? h('div', { class: 'fields fgrid' }, fields.map(f => fieldControl(f, prev))) : null, kids];
   if (depth > 0) return h('div', { class: 'nest' }, h('div', { class: 'lbl', style: { margin: '2px 0 8px' } }, c.name, c.description ? h('span', { class: 'hint', style: { display: 'block', fontWeight: 400 } }, c.description) : null), inner);
   const collapsed = S.device.collapsed[c.id] != null ? S.device.collapsed[c.id] : !!c.collapsed;
   const card = h('section', { class: 'card' + (collapsed ? ' collapsed' : ''), 'data-cmp': c.id });
@@ -2071,45 +2374,54 @@ function compartmentCard(c, depth, prev) {
   return card;
 }
 function fieldControl(f, prev) {
+  const ui = Engine.fieldUi(S.config.preferences, f);
   const raw = S.draft.values[f.id] !== undefined ? S.draft.values[f.id] : f.defaultValue;
   const id = 'in_' + f.id;
   const last = prev && prev.values ? prev.values[f.id] : undefined;
-  let control, lastChip = null, unitInLabel = false;
+  let control, lastChip = null, unitInLabel = false, setVal = null;
   if (f.type === 'number') {
     const allowNeg = f.min == null || f.min === '' || Number(f.min) < 0;
     const inp = h('input', { class: 'inp', id, type: 'text', inputmode: f.integer && !allowNeg ? 'numeric' : 'decimal', autocomplete: 'off', enterkeyhint: 'next', 'data-fid': f.id,
-      value: raw == null ? '' : String(raw), placeholder: f.emptyValue != null && f.emptyValue !== '' ? String(f.emptyValue) : '', oninput: e => setDraftValue(f.id, e.target.value), onkeydown: nextOnEnter, onfocus: selectAllOnFocus });
-    if (f.integer && !allowNeg) {
+      value: raw == null ? '' : String(raw), placeholder: ui.placeholder || (f.emptyValue != null && f.emptyValue !== '' ? String(f.emptyValue) : ''), oninput: e => setDraftValue(f.id, e.target.value), onkeydown: nextOnEnter, onfocus: selectAllOnFocus });
+    setVal = v => { inp.value = v; setDraftValue(f.id, v); };
+    if (ui.buttons) {
       unitInLabel = true;
       const step = d => {
-        const cur = String(inp.value).trim() === '' ? Number(f.emptyValue || 0) : Number(inp.value);
+        const s0 = String(inp.value).trim();
+        const cur = s0 === '' ? Number(f.emptyValue || 0) : Number(s0);
         if (!Number.isFinite(cur)) return;
-        let n = Math.round(cur) + d;
+        let n = Number((cur + d * ui.step).toFixed(ui.stepDp));
+        if (f.integer) n = Math.round(n);
         if (f.min != null && f.min !== '' && n < Number(f.min)) n = Number(f.min);
         if (f.max != null && f.max !== '' && n > Number(f.max)) n = Number(f.max);
-        inp.value = String(n); setDraftValue(f.id, inp.value); buzz(8);
+        setVal(String(n)); buzz(8);
       };
-      control = h('div', { class: 'stepper' }, h('button', { type: 'button', 'aria-label': 'One less', tabindex: '-1', svg: svgIcon('minus'), onclick: () => step(-1) }), inp, h('button', { type: 'button', 'aria-label': 'One more', tabindex: '-1', svg: svgIcon('plus'), onclick: () => step(1) }));
+      const by = ui.step === 1 ? '' : ' ' + ui.step;
+      control = h('div', { class: 'stepper' }, h('button', { type: 'button', 'aria-label': 'One less' + by, tabindex: '-1', svg: svgIcon('minus'), onclick: () => step(-1) }), inp, h('button', { type: 'button', 'aria-label': 'One more' + by, tabindex: '-1', svg: svgIcon('plus'), onclick: () => step(1) }));
     } else {
       control = h('div', { class: 'numwrap' },
-        allowNeg ? h('button', { type: 'button', class: 'pm', 'aria-label': 'Change sign', onclick: () => { const s = inp.value.trim(); inp.value = s.startsWith('-') ? s.slice(1) : '-' + s; setDraftValue(f.id, inp.value); inp.focus(); } }, '±') : null,
+        allowNeg ? h('button', { type: 'button', class: 'pm', 'aria-label': 'Change sign', onclick: () => { const s0 = inp.value.trim(); setVal(s0.startsWith('-') ? s0.slice(1) : '-' + s0); inp.focus(); } }, '±') : null,
         inp, f.unit ? h('span', { class: 'unit' }, f.unit) : null);
     }
-    if (last != null && String(last).trim() !== '' && String(last) !== String(raw == null ? '' : raw))
-      lastChip = h('button', { type: 'button', class: 'lastchip', title: `Use the value from ${fmtDate(prev.forecastDate)}`, 'aria-label': `Use last value ${last}`, onclick: () => { inp.value = String(last); setDraftValue(f.id, inp.value); buzz(8); lastChip.remove(); } }, h('span', { svg: svgIcon('history') }), String(last));
   } else if (f.type === 'boolean') {
     const inp = h('input', { type: 'checkbox', id, checked: raw === true || raw === 'true', 'data-fid': f.id, onchange: e => setDraftValue(f.id, e.target.checked) });
-    return h('div', { class: 'field' }, h('label', { class: 'toggle' }, h('span', { class: 'tl' }, h('b', null, f.label), f.description ? h('span', { class: 'hint' }, f.description) : null), h('span', { class: 'switch' }, inp, h('span'))), h('div', { class: 'errtxt', 'data-err': f.id }));
+    return h('div', { class: 'field' + (ui.half ? ' half' : '') }, h('label', { class: 'toggle' }, h('span', { class: 'tl' }, h('b', null, f.label), f.description ? h('span', { class: 'hint' }, f.description) : null), h('span', { class: 'switch' }, inp, h('span'))), h('div', { class: 'errtxt', 'data-err': f.id }));
   } else if (f.type === 'date') {
     control = h('input', { class: 'inp', id, type: 'date', 'data-fid': f.id, value: raw || '', onchange: e => setDraftValue(f.id, e.target.value) });
+    setVal = v => { control.value = v; setDraftValue(f.id, v); };
   } else if (f.type === 'select') {
-    control = h('select', { class: 'inp', id, 'data-fid': f.id, onchange: e => setDraftValue(f.id, e.target.value) }, h('option', { value: '' }, '—'), (f.options || []).map(o => h('option', { value: o }, o)));
+    control = h('select', { class: 'inp', id, 'data-fid': f.id, onchange: e => setDraftValue(f.id, e.target.value) }, h('option', { value: '' }, ui.placeholder || '—'), (f.options || []).map(o => h('option', { value: o }, o)));
     control.value = raw || '';
+    setVal = v => { control.value = v; setDraftValue(f.id, v); };
   } else {
-    control = f.multiline ? h('textarea', { class: 'inp', id, 'data-fid': f.id, rows: 3, oninput: e => setDraftValue(f.id, e.target.value) }) : h('input', { class: 'inp', id, type: 'text', 'data-fid': f.id, oninput: e => setDraftValue(f.id, e.target.value), onkeydown: nextOnEnter });
+    control = f.multiline ? h('textarea', { class: 'inp', id, 'data-fid': f.id, rows: 3, placeholder: ui.placeholder || null, oninput: e => setDraftValue(f.id, e.target.value) })
+      : h('input', { class: 'inp', id, type: 'text', 'data-fid': f.id, placeholder: ui.placeholder || null, oninput: e => setDraftValue(f.id, e.target.value), onkeydown: nextOnEnter });
     control.value = raw || '';
+    setVal = v => { control.value = v; setDraftValue(f.id, v); };
   }
-  return h('div', { class: 'field' },
+  if (ui.lastValue && setVal && last != null && String(last).trim() !== '' && String(last) !== String(raw == null ? '' : raw))
+    lastChip = h('button', { type: 'button', class: 'lastchip', title: `Use the value from ${fmtDate(prev.forecastDate)}`, 'aria-label': `Use last value ${last}`, onclick: () => { setVal(String(last)); buzz(8); lastChip.remove(); } }, h('span', { svg: svgIcon('history') }), String(last).length > 14 ? String(last).slice(0, 13) + '…' : String(last));
+  return h('div', { class: 'field' + (ui.half ? ' half' : '') },
     h('div', { class: 'flabel' }, h('label', { for: id }, f.label, unitInLabel && f.unit ? h('span', { class: 'u' }, ' · ' + ((S.C.units.units.get(f.unit) || {}).label || f.unit)) : null, f.required ? h('span', { class: 'muted' }, ' *') : null), lastChip),
     control, f.description ? h('div', { class: 'hint' }, f.description) : null, h('div', { class: 'errtxt', 'data-err': f.id }));
 }
@@ -2174,11 +2486,18 @@ function linesEditor(container, getLines, opts) {
         api.render(i + extra.length, 'end'); changed();
       });
       const off = ln.enabled === false;
-      container.appendChild(h('div', { class: 'line' + (off ? ' off' : '') }, ta, off ? h('span', { class: 'tag' }, 'left out') : null,
+      const tagIt = () => pickTags(ln, rerender => { if (rerender) renderToday(); else { api.render(); changed(); } });
+      const known = _U.arr(ln.tags).filter(tid => S.config.tags.some(t => t.id === tid));
+      const chips = known.length ? h('button', { type: 'button', class: 'tchips linetags', 'aria-label': 'Tags: ' + Engine.tagNames(S.C, known).join(', ') + '. Tap to change.', onclick: tagIt }, known.map(tid => tagChipFor(tid))) : null;
+      const firstTag = known.length ? S.config.tags.find(t => t.id === known[0]) : null;
+      container.appendChild(h('div', { class: 'line' + (off ? ' off' : '') + (firstTag ? ' hastags tg-' + (firstTag.color || 'blue') : '') }, h('div', { class: 'lbody' }, ta, chips), off ? h('span', { class: 'tag' }, 'left out') : null,
+        S.config.tags.length ? iconBtn('tag', `Tags for line ${i + 1}`, tagIt, 'ghost tagbtn' + (known.length ? ' on' : '')) : null,
         dotsBtn('Line options', async () => {
           const v = await actionSheet('Line ' + (i + 1), [
             { label: 'Move up', value: 'up', hidden: i === 0 }, { label: 'Move down', value: 'down', hidden: i === lines.length - 1 },
+            { label: 'Tags…', value: 'tags' },
             { label: off ? 'Include in today’s report' : 'Leave out today (keep the text)', value: 'toggle' }, { label: 'Delete line', value: 'del', danger: true }]);
+          if (v === 'tags') return tagIt();
           if (v === 'up') [lines[i - 1], lines[i]] = [lines[i], lines[i - 1]];
           else if (v === 'down') [lines[i + 1], lines[i]] = [lines[i], lines[i + 1]];
           else if (v === 'toggle') ln.enabled = off;
@@ -2224,19 +2543,55 @@ function collectionCard(col) {
   ed.render(); updCount(); updBody();
   return card;
 }
+/* ---------- Tags on remark lines ---------- */
+function tagChipFor(id) { const t = S.config.tags.find(x => x.id === id); return t ? h('span', { class: 'tchip tg-' + (t.color || 'blue') }, t.label) : null; }
+/** Choose the tags of one remark line. done(rerender) — rerender is true when a new tag was created. */
+async function pickTags(ln, done) {
+  const sel = new Set(_U.arr(ln.tags).filter(id => S.config.tags.some(t => t.id === id)));
+  let created = false;
+  const box = h('div', { class: 'tchips tpick' });
+  const draw = () => {
+    const tags = S.config.tags.slice().sort(byOrder);
+    put(box, tags.length ? tags.map(t => h('button', { type: 'button', class: 'tchip tg-' + (t.color || 'blue'), 'aria-pressed': String(sel.has(t.id)), 'data-tag': t.key,
+      onclick: () => { if (sel.has(t.id)) sel.delete(t.id); else sel.add(t.id); buzz(6); draw(); } }, sel.has(t.id) ? icon('check') : null, t.label)) : h('div', { class: 'emptynote' }, 'No tags yet — create one below.'));
+  };
+  draw();
+  const newTag = async () => {
+    const name = await promptDialog('New tag', 'Name', '', { placeholder: 'e.g. Rly issue', okLabel: 'Create', hint: 'Its colour and key can be changed in Settings › Report › Tags.',
+      validate: v => (!v ? 'Enter a name' : S.config.tags.some(t => t.label.toLowerCase() === v.toLowerCase()) ? 'A tag has this name' : null) });
+    if (name == null) return;
+    ensureWorking();
+    const used = new Set(S.working.tags.map(t => t.color));
+    const t = { id: _U.uid('tag'), key: suggestUnique(name), label: name, color: Engine.TAG_COLORS.find(c => !used.has(c)) || 'blue', order: S.working.tags.length + 1, description: '' };
+    S.working.tags.push(t);
+    if (commitWorking(`Added tag “${name}”`, { source: 'settings', quiet: true }) === 'active') { sel.add(t.id); created = true; draw(); }
+  };
+  const preview = String(ln.text || '').trim();
+  const ok = await dialog({ title: 'Tags', body: close => [preview ? h('p', { class: 'small muted', style: { marginTop: 0 } }, '“' + (preview.length > 90 ? preview.slice(0, 90) + '…' : preview) + '”') : null, box,
+    h('div', { class: 'row', style: { marginTop: '12px' } }, h('button', { type: 'button', class: 'btn sm', id: 'newTagBtn', onclick: newTag }, icon('plus'), 'New tag'),
+      h('button', { type: 'button', class: 'btn sm ghost', onclick: () => close('manage') }, 'Manage tags…'))],
+  buttons: [{ label: 'Cancel', value: false }, { label: 'Done', value: true, cls: 'primary' }] });
+  if (ok === 'manage') { if (created) done(true); return openSettingsSheet('report:tags'); }
+  if (!ok) { if (created) done(true); return; }
+  const order = S.config.tags.slice().sort(byOrder).map(t => t.id);
+  ln.tags = order.filter(id => sel.has(id));
+  done(created);
+  if (created) { saveDraft(); recompute(); }
+}
 async function pickRecent(col, recent, ed) {
   const chosen = new Set();
   const ok = await dialog({ title: 'Recent remarks · ' + col.label, body: [h('p', { class: 'small muted', style: { marginTop: 0 } }, 'From your earlier forecasts and this section’s defaults. Tick the ones to add.'),
-    h('div', { class: 'picklist' }, recent.map(t => h('label', null, h('input', { type: 'checkbox', onchange: e => { if (e.target.checked) chosen.add(t); else chosen.delete(t); } }), h('span', null, t))))],
+    h('div', { class: 'picklist' }, recent.map(t => h('label', null, h('input', { type: 'checkbox', onchange: e => { if (e.target.checked) chosen.add(t); else chosen.delete(t); } }), h('span', null, t.text, t.tags.length ? h('span', { class: 'tchips', style: { marginTop: '4px' } }, t.tags.map(id => tagChipFor(id))) : null))))],
   buttons: [{ label: 'Cancel', value: false }, { label: 'Add', value: true, cls: 'primary' }] });
   if (!ok || !chosen.size) return;
-  for (const t of recent.filter(x => chosen.has(x))) S.draft.lines[col.id].push({ id: _U.uid('ln'), text: t, enabled: true });
+  for (const t of recent.filter(x => chosen.has(x))) S.draft.lines[col.id].push({ id: _U.uid('ln'), text: t.text, enabled: true, tags: t.tags.slice() });
   saveDraft(); recompute(); renderToday(); toast(`${chosen.size} remark(s) added`);
 }
 function keepLinesAsDefault(col, lines) {
   ensureWorking();
   const target = S.working.collections.find(c => c.id === col.id); if (!target) return;
-  target.defaultLines = Engine.reconcileLines(target.defaultLines, Util_lines(lines)).map(l => ({ id: l.id, text: l.text, enabled: true }));
+  const kept = _U.arr(lines).filter(l => l && l.enabled !== false && String(l.text || '').trim());
+  target.defaultLines = Engine.reconcileLines(target.defaultLines, kept.map(l => String(l.text).trim())).map((l, i) => ({ id: l.id, text: l.text, enabled: true, tags: _U.arr(kept[i].tags).slice() }));
   commitWorking(`New default lines for “${col.label}”`);
 }
 function sectionCard(sec) {
@@ -2424,7 +2779,7 @@ async function leaveEditMode(keep, viaBack) {
   }
   S.editMode = false;
   if (!viaBack) backPop();
-  if (keep && changed) commitWorking('Customized the screen');
+  if (keep && changed) commitWorking('Customized the screen', { source: 'customize' });
   else if (!keep && changed) { S.working = JSON.parse(S.editBase); S.WC = Engine.compileConfig(S.working); if (hasPending()) Store.set(K.working, S.working); else Store.del(K.working); }
   renderHeader(); renderToday();
 }
@@ -2447,8 +2802,12 @@ function nameInput(obj, prop, label, cls) {
 function editView() {
   const W = S.working;
   const left = h('div'), side = h('div', { class: 'side' });
-  left.appendChild(h('div', { class: 'editbanner' }, h('div', { class: 'grow' }, h('b', null, 'Customize this screen. '), 'Rename, hide (eye), reorder (arrows) and fine-tune in place. Tap Done to keep the changes; you can Undo afterwards.'),
-    iconBtn('gear', 'All settings', () => openSettingsSheet(), 'ghost')));
+  const st = screenSetup();
+  left.appendChild(h('div', { class: 'editbanner' }, h('div', null, h('b', null, 'Customize this screen. '), 'Rename, hide (eye), reorder (arrows) and fine-tune in place. Tap Done to keep the changes; you can Undo afterwards.'),
+    h('div', { class: 'ebactions' },
+      h('button', { type: 'button', class: 'btn sm', id: 'setupsBtn', onclick: openSetupsSheet }, icon('layers'), 'Setup:', h('b', null, st.label)),
+      st.kind !== 'default' ? h('button', { type: 'button', class: 'btn sm', id: 'resetDefaultQuick', onclick: resetScreenToDefault }, icon('reset'), 'Reset to default') : null,
+      h('button', { type: 'button', class: 'btn sm', onclick: () => openSettingsSheet() }, icon('gear'), 'All settings'))));
   if (hasPending() && S.WC.errors.length) left.appendChild(h('div', { class: 'banner err' }, h('div', { class: 'bt' }, h('b', null, 'To fix before Done: '), h('ul', null, S.WC.errors.slice(0, 6).map(e => h('li', null, e.message))))));
   for (const c of W.compartments.filter(x => !x.parentId || !W.compartments.some(y => y.id === x.parentId)).sort(byOrder)) left.appendChild(cmpEditCard(c, 0));
   left.appendChild(h('button', { type: 'button', class: 'btn', style: { width: '100%', marginBottom: '12px' }, onclick: () => editCompartment(null, null) }, icon('plus'), 'Add a compartment'));
@@ -2480,13 +2839,17 @@ function fieldEditRow(f, sibs) {
   const raw = S.draft.values[f.id];
   const hasToday = raw != null && String(raw).trim() !== '' && f.type !== 'boolean';
   const pre = f.defaultValue != null && f.defaultValue !== '' && f.defaultValue !== false;
-  const meta = [kindLabel(f), hasToday ? `today ${raw}` : null, pre ? `pre-filled ${f.defaultValue}` : null].filter(Boolean).join(' · ');
+  const ui = Engine.fieldUi(S.working.preferences, f);
+  const meta = [kindLabel(f), hasToday ? `today ${raw}` : null, pre ? `pre-filled ${f.defaultValue}` : null, ui.half ? 'half width' : null, f.type === 'number' ? (ui.buttons ? '−/+' : null) : null].filter(Boolean).join(' · ');
   return h('div', { class: 'erow' + (f.enabled === false ? ' hiddenitem' : ''), 'data-efld': f.key },
     h('div', { class: 'grow' }, nameInput(f, 'label', 'Field name'), h('span', { class: 'meta' }, meta)),
     eyeBtn(f, f.label), moveIcons(sibs, f),
     dotsBtn('More for ' + f.label, () => runItems(f.label, [
       { label: `Pre-fill every new forecast with ${raw}`, hidden: !hasToday || String(f.defaultValue) === String(raw), run: () => { f.defaultValue = String(raw); structural(); toast(`New forecasts will start with ${raw}`); } },
       { label: 'Stop pre-filling', hidden: !pre, run: () => { f.defaultValue = f.type === 'boolean' ? false : ''; structural(); } },
+      { label: ui.buttons ? 'Hide the −/+ buttons' : 'Show −/+ buttons', hidden: f.type !== 'number', run: () => { f.ui = Object.assign({}, f.ui, { buttons: !ui.buttons }); structural(); } },
+      { label: ui.half ? 'Full width' : 'Half width (two side by side)', hidden: f.type === 'boolean', run: () => { f.ui = Object.assign({}, f.ui, { half: !ui.half }); structural(); } },
+      { label: ui.lastValue ? 'Hide the ↺ last value' : 'Show the ↺ last value', hidden: f.type === 'boolean', run: () => { f.ui = Object.assign({}, f.ui, { lastValue: !ui.lastValue }); structural(); } },
       { label: 'All settings for this field…', run: () => editField(S.working.fields.find(x => x.id === f.id)) },
       { label: 'Delete field…', danger: true, run: () => deleteField(f) }])));
 }
@@ -2531,14 +2894,17 @@ function collectionEditCard(col) {
   const W = S.working;
   const ta = h('textarea', { class: 'inp', rows: 2, placeholder: 'One default line per row (optional)', 'aria-label': `Default lines for ${col.label}` });
   ta.value = col.defaultLines.map(l => l.text).join('\n');
-  ta.addEventListener('input', () => { col.defaultLines = Engine.reconcileLines(col.defaultLines, ta.value.split('\n').map(s => s.trim()).filter(Boolean)).map(l => ({ id: l.id, text: l.text, enabled: true })); autoGrow(ta); editChanged(); });
+  ta.addEventListener('input', () => { col.defaultLines = Engine.reconcileLines(col.defaultLines, ta.value.split('\n').map(s => s.trim()).filter(Boolean)).map(l => ({ id: l.id, text: l.text, enabled: true, tags: _U.arr(l.tags) })); autoGrow(ta); editChanged(); });
   requestAnimationFrame(() => autoGrow(ta));
   const todays = Util_lines(S.draft.lines[col.id]);
   return h('section', { class: 'card' + (col.enabled === false ? ' hiddenitem' : ''), 'data-ecol': col.key },
     h('div', { class: 'card-h' }, h('div', { class: 'grow' }, nameInput(col, 'label', 'Section name', 'title')), eyeBtn(col, col.label), moveIcons(W.collections, col),
       dotsBtn('More for ' + col.label, () => runItems(col.label, [{ label: 'All settings for this section…', run: () => editCollection(S.working.collections.find(x => x.id === col.id)) }, { label: 'Delete section…', danger: true, run: () => deleteWithCheck({ getList: cfg => cfg.collections, item: col, what: `remark section “${col.label}”`, keys: [{ key: col.key, aliases: col.aliases }] }) }]))),
     h('div', { class: 'card-b' }, h('div', { class: 'lbl' }, 'Each new forecast starts with'), ta,
-      todays.length ? h('button', { type: 'button', class: 'btn sm', style: { marginTop: '8px' }, onclick: () => { col.defaultLines = Engine.reconcileLines(col.defaultLines, todays).map(l => ({ id: l.id, text: l.text, enabled: true })); structural(); } }, icon('pin'), 'Use today’s lines') : null));
+      todays.length ? h('button', { type: 'button', class: 'btn sm', style: { marginTop: '8px' }, onclick: () => {
+        const kept = _U.arr(S.draft.lines[col.id]).filter(l => l && l.enabled !== false && String(l.text || '').trim());
+        col.defaultLines = Engine.reconcileLines(col.defaultLines, todays).map((l, i) => ({ id: l.id, text: l.text, enabled: true, tags: _U.arr(kept[i] && kept[i].tags).slice() })); structural();
+      } }, icon('pin'), 'Use today’s lines') : null));
 }
 function layoutEditCard() {
   const W = S.working;
@@ -2563,10 +2929,10 @@ function layoutEditCard() {
   return h('section', { class: 'card', id: 'reportCard' }, h('div', { class: 'card-h' }, h('h2', null, 'Report wording', h('span', { class: 'sub' }, tpl.name + ' — fixed text and where values go'))),
     h('div', { class: 'card-b' },
       h('div', { class: 'row', style: { marginBottom: '8px' } },
-        h('button', { type: 'button', class: 'btn sm blue', onclick: async () => { const tok = await pickVariable({ template: true, filter: v => v.kind !== 'collection' }); if (tok) insertAt(tok); } }, icon('plus'), 'Value'),
-        h('button', { type: 'button', class: 'btn sm', onclick: async () => { const k = await pickVariable({ title: 'Insert remarks', filter: v => v.kind === 'collection' }); if (k) insertAt(`{{${k}}}`); } }, icon('plus'), 'Remarks'),
+        h('button', { type: 'button', class: 'btn sm blue', onclick: async () => { const tok = await pickVariable({ template: true, filter: v => v.kind !== 'collection' && v.kind !== 'tag' }); if (tok) insertAt(tok); } }, icon('plus'), 'Value'),
+        h('button', { type: 'button', class: 'btn sm', onclick: async () => { const k = await pickVariable({ title: 'Insert remarks or a tag', filter: v => v.kind === 'collection' || v.kind === 'tag' }); if (k) insertAt(`{{${k}}}`); } }, icon('plus'), 'Remarks / tag'),
         h('button', { type: 'button', class: 'btn sm', onclick: async () => { const k = await pickVariable({ title: 'Show only if this has a value', filter: v => v.kind !== 'system' }); if (k) insertAt(`{{if ${k}}}`, true); } }, 'Only if…')),
-      ta, probs,
+      ta, probs, templateHelp(),
       h('details', { class: 'more', open: true }, h('summary', null, 'Preview with today’s numbers'), pre)));
 }
 /* ---------- Google Sheets sync ----------
@@ -2690,31 +3056,40 @@ const badge = (t, cls) => h('span', { class: 'badge ' + (cls || '') }, t);
 const suggestUnique = (label, prefix) => _U.uniqueKey(_U.suggestKey(label, prefix), Engine.allKeys(S.working));
 const AREAS = [['inputs', 'Inputs'], ['calcs', 'Calculations'], ['report', 'Report'], ['sheets', 'Sheets'], ['general', 'General']];
 const SUBTABS = {
-  calcs: [['formulas', 'Formulas'], ['factors', 'Factors'], ['warnings', 'Warnings'], ['units', 'Units'], ['registry', 'All values']],
-  report: [['layouts', 'Layout'], ['remarks', 'Remark sections']],
+  calcs: [['formulas', 'Formulas'], ['textvars', 'Custom variables'], ['factors', 'Factors'], ['warnings', 'Warnings'], ['units', 'Units'], ['registry', 'All values']],
+  report: [['layouts', 'Layout'], ['remarks', 'Remark sections'], ['tags', 'Tags']],
   sheets: [['connection', 'Connection'], ['mappings', 'Cell mappings']],
-  general: [['display', 'Display'], ['history', 'History'], ['backup', 'Backup'], ['about', 'About']]
+  general: [['display', 'Display'], ['setups', 'Setups'], ['history', 'History'], ['backup', 'Backup'], ['about', 'About']]
 };
-const AREA_PAGE = { compartments: 'inputs', fields: 'inputs', constants: 'calcs:factors', calculations: 'calcs:formulas', checks: 'calcs:warnings', units: 'calcs:units', collections: 'report:remarks', report: 'report:layouts', sheets: 'sheets:connection', preferences: 'general:display' };
+const AREA_PAGE = { compartments: 'inputs', fields: 'inputs', constants: 'calcs:factors', calculations: 'calcs:formulas', checks: 'calcs:warnings', units: 'calcs:units', collections: 'report:remarks', report: 'report:layouts', sheets: 'sheets:connection', preferences: 'general:display', tags: 'report:tags', textVars: 'calcs:textvars' };
 const pageTitle = id => (AREAS.find(a => a[0] === String(id).split(':')[0]) || [])[1] || 'Settings';
-function refreshAll() { if (S.settingsApi) S.settingsApi.refresh(); renderToday(); }
+function refreshAll() { if (S.settingsApi) S.settingsApi.refresh(); if (S.setupsApi) S.setupsApi.refresh(); renderToday(); }
 
 /* ---------- Saving, undo, history ---------- */
-function pushCfgHistory(cfg, note) {
+function pushCfgHistory(cfg, note, extra) {
   const list = Store.get(K.cfgHistory, []);
-  list.unshift({ at: new Date().toISOString(), note: note || 'Change', config: cfg });
+  list.unshift(Object.assign({ at: new Date().toISOString(), note: note || 'Change', config: cfg }, extra || {}));
   Store.set(K.cfgHistory, list.slice(0, 20));
 }
+/** Where a save comes from decides whether it also becomes the default:
+    saves made in ⚙ Settings do; Customize changes and loaded setups do not. */
+function saveSource(opts) { return opts.source || (S.settingsApi ? 'settings' : S.editMode ? 'customize' : 'settings'); }
 function commitWorking(note, opts) {
   opts = opts || {};
   S.WC = Engine.compileConfig(S.working);
   if (_U.same(S.working, S.config)) { Store.del(K.working); refreshAll(); return 'same'; }
   if (S.WC.errors.length) { Store.set(K.working, S.working); refreshAll(); toast('Saved, but not in use yet — fix the problems shown in Settings'); return 'pending'; }
-  if (!opts.noHistory) pushCfgHistory(S.config, note);
+  const src = saveSource(opts), now = new Date().toISOString();
+  const prevDef = Store.get(K.defaultSetup, null), followedServer = !Store.get(K.config, null);
+  let newDef;
+  if (src === 'settings') newDef = { source: 'phone', at: now };
+  else if (src !== 'undo' && !prevDef) newDef = followedServer ? { source: 'server', at: now } : { source: 'phone', config: _U.clone(S.config), at: now };
+  if (!opts.noHistory) pushCfgHistory(S.config, note, newDef ? { hasDef: true, def: prevDef } : null);
   const cfg = _U.clone(S.working);
   if (!cfg.meta.basedOn) cfg.meta.basedOn = (S.defaults && S.defaults.meta.configVersion) || cfg.meta.configVersion || '';
   cfg.meta.savedAt = new Date().toISOString();
   if (!Store.set(K.config, cfg)) { alertDialog('Not saved', 'This browser refused to store the settings.'); return 'error'; }
+  if (newDef) { if (src === 'settings') newDef.config = _U.clone(cfg); Store.set(K.defaultSetup, newDef); }
   Store.del(K.working);
   S.working = _U.clone(cfg); S.WC = Engine.compileConfig(S.working);
   activateConfig(cfg); Engine.ensureDraftShape(S.draft, S.config); saveDraftNow(); recompute();
@@ -2729,7 +3104,9 @@ function undoLast() {
   if (!entry) return toast('Nothing to undo');
   Store.set(K.cfgHistory, list);
   try { S.working = Engine.migrateConfig(entry.config); } catch (e) { return alertDialog('Cannot undo', e.message); }
-  commitWorking('Undo', { noHistory: true, quiet: true });
+  if (entry.hasDef) { if (entry.def) Store.set(K.defaultSetup, entry.def); else Store.del(K.defaultSetup); }
+  commitWorking('Undo', { noHistory: true, quiet: true, source: 'undo' });
+  if (entry.serverAfterUndo) Store.del(K.config);
   toast('Undone: ' + entry.note);
 }
 function discardPending() { S.working = _U.clone(S.config); S.WC = Engine.compileConfig(S.working); Store.del(K.working); refreshAll(); toast('Change undone'); }
@@ -2766,7 +3143,16 @@ function settingsBody() {
     const fade = () => subs.classList.toggle('more', subs.scrollLeft + subs.clientWidth < subs.scrollWidth - 2);
     subs.addEventListener('scroll', fade, { passive: true }); requestAnimationFrame(() => { const on = subs.querySelector('.seg.on'); if (on && on.offsetLeft + on.offsetWidth > subs.clientWidth) subs.scrollLeft = on.offsetLeft - 8; fade(); });
   }
-  return h('div', null, h('div', { class: 'tabwrap' }, tabs, subs), noticeBanners(), pendingBanner(), page());
+  return h('div', null, h('div', { class: 'tabwrap' }, tabs, subs), noticeBanners(), pendingBanner(), notDefaultBanner(), page());
+}
+function notDefaultBanner() {
+  const st = screenSetup();
+  if (st.kind === 'default') return null;
+  return h('div', { class: 'banner info', id: 'notDefaultBanner' }, h('div', { class: 'bt' },
+    h('b', null, `The screen is using ${st.kind === 'setup' ? 'the setup “' + st.label + '”' : 'Customize changes'}, not your default. `),
+    'Anything saved here applies to the screen and becomes the new default.',
+    h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn sm', onclick: resetScreenToDefault }, icon('reset'), 'Reset the screen to default'),
+      h('button', { type: 'button', class: 'btn sm', onclick: () => goPage('general:setups') }, 'Setups…'))));
 }
 function pendingBanner() {
   if (!hasPending() || !S.WC.errors.length) return null;
@@ -2980,7 +3366,7 @@ function editField(item, compartmentId) {
       const prefix = () => { const c = W.compartments.find(x => x.id === o.compartmentId); return c ? _U.suggestKey(c.name).split('_')[0] : ''; };
       const kf = keyField(o, isNew, item, () => { keyTouched = true; });
       const typeBox = h('div');
-      const drawType = () => put(typeBox, fieldTypeControls(o));
+      const drawType = () => put(typeBox, fieldTypeControls(o), fieldUiControls(o));
       drawType();
       return h('div', null,
         card(F_text(o, 'label', 'Name', { placeholder: 'e.g. Conveyor Qty', onChange: v => { if (!keyTouched) { o.key = suggestUnique(v, prefix()); kf.setKey(o.key); } } }),
@@ -2991,6 +3377,26 @@ function editField(item, compartmentId) {
         isNew ? null : usedByLine(item.key, item.aliases));
     },
     onDelete: item ? () => deleteField(item) : null });
+}
+/** How the field looks and behaves on the daily screen (−/+ buttons, ↺ chip, width, hint, blank warning). */
+function fieldUiControls(o) {
+  o.ui = Object.assign({}, Engine.DEFAULT_FIELD_UI, o.ui || {});
+  const box = h('div');
+  const tri = (k, label, onLabel, offLabel, defaultOn, help) => F_select({ get v() { return o.ui[k] == null ? '' : String(o.ui[k]); }, set v(x) { o.ui[k] = x === '' ? null : x === 'true'; } }, 'v', label,
+    [['', `App default (${defaultOn ? onLabel.toLowerCase() : offLabel.toLowerCase()})`], ['true', onLabel], ['false', offLabel]], { help, onChange: draw });
+  function draw() {
+    const prefs = S.working.preferences, auto = Engine.fieldUi(prefs, Object.assign({}, o, { ui: Object.assign({}, o.ui, { buttons: null, lastValue: null }) }));
+    const eff = Engine.fieldUi(prefs, o);
+    put(box, h('div', { class: 'lbl', style: { marginTop: '6px' } }, 'On the daily screen'),
+      o.type === 'number' ? h('div', { class: 'fields' }, tri('buttons', '−/+ buttons', 'Show', 'Hide', auto.buttons, 'Tap to count up or down.'),
+        eff.buttons ? F_num(o.ui, 'step', 'Each tap changes it by', { nullable: true, placeholder: String(auto.step), help: 'Blank = ' + auto.step + '.' }) : null) : null,
+      o.type !== 'boolean' ? tri('lastValue', '↺ Last forecast’s value', 'Show', 'Hide', auto.lastValue, 'A small chip beside the name; tap it to reuse that value.') : null,
+      o.type !== 'boolean' ? F_check(o.ui, 'half', 'Half width', { help: 'Two half-width fields sit side by side, even on a phone.' }) : null,
+      o.type !== 'boolean' ? F_text(o.ui, 'placeholder', 'Hint inside the box', { placeholder: o.type === 'number' && o.emptyValue != null && o.emptyValue !== '' ? String(o.emptyValue) : 'none' }) : null,
+      o.type !== 'boolean' ? F_check(o.ui, 'warnBlank', 'Warn if left blank', { help: 'Shows a warning under Results until it is filled in. The report is still made.' }) : null);
+  }
+  draw();
+  return box;
 }
 /** One choice for what the field holds: a unit (for numbers) or another kind of value. */
 function kindSelect(o, onChange) {
@@ -3237,7 +3643,7 @@ async function editUnit(u) {
 SettingsPages['calcs:registry'] = () => {
   const q = h('input', { class: 'inp', type: 'search', placeholder: 'Search by name or key', autocomplete: 'off', 'aria-label': 'Search variables' });
   const list = h('div');
-  const kinds = [['input', 'Inputs'], ['constant', 'Factors'], ['calc', 'Formulas'], ['system', 'Automatic values'], ['collection', 'Remark sections']];
+  const kinds = [['input', 'Inputs'], ['constant', 'Factors'], ['calc', 'Formulas'], ['text', 'Custom variables'], ['system', 'Automatic values'], ['collection', 'Remark sections'], ['tag', 'Tags']];
   const draw = () => {
     const s = q.value.trim().toLowerCase(); put(list);
     for (const [kind, title] of kinds) {
@@ -3252,15 +3658,16 @@ SettingsPages['calcs:registry'] = () => {
 function variableDetail(v) {
   openSheet({ title: v.label, build: api => {
     const comp = Engine.computeAll(S.WC, S.draft), r = comp.values.get(v.key);
-    const kindName = { input: 'Input field', constant: 'Factor', calc: 'Formula', system: 'Automatic value', collection: 'Remark section' }[v.kind];
+    const kindName = { input: 'Input field', constant: 'Factor', calc: 'Formula', system: 'Automatic value', collection: 'Remark section', tag: 'Tag', text: 'Custom variable' }[v.kind];
     const cmp = v.compartmentId ? S.working.compartments.find(c => c.id === v.compartmentId) : null;
     const usedBy = Engine.findReferences(S.working, v.key, v.aliases);
-    const val = v.kind === 'collection' ? (Engine.collectionText(v, S.draft) || '(empty)') : r ? (Engine.formatValue(S.WC, v, r, { unit: true }) ?? '⚠ ' + r.error) : '—';
+    const val = v.kind === 'collection' || v.kind === 'tag' ? (Engine.collectionText(v, S.draft, S.WC) || '(empty)') : r ? (Engine.formatValue(S.WC, v, r, { unit: true }) ?? '⚠ ' + r.error) : '—';
     const rows = [['Key', h('span', { class: 'mono' }, v.key)], ['Kind', kindName], v.unitText ? ['Unit', `${v.unitText} (${S.WC.units.dimName(v.unit ? v.unit.dim : {})})`] : ['Type', v.type],
       cmp ? ['Compartment', cmp.name] : null, ['Value now', h('span', { style: { whiteSpace: 'pre-wrap' } }, val)], (v.aliases || []).length ? ['Also answers to', v.aliases.join(', ')] : null,
       v.kind === 'calc' ? ['Formula', readsAs(v.calc.formula, S.WC)] : null, v.description ? ['Description', v.description] : null,
       ['Used by', usedBy.length ? usedBy.map(u => u.label).join(' · ') : 'Nothing yet']].filter(Boolean);
-    const edit = { input: () => editField(S.working.fields.find(f => f.id === v.id)), constant: () => editConstant(S.working.constants.find(f => f.id === v.id)), calc: () => editCalc(S.working.calculations.find(f => f.id === v.id)), collection: v.adhoc ? () => editAdhoc() : () => editCollection(S.working.collections.find(f => f.id === v.id)) }[v.kind];
+    const edit = { input: () => editField(S.working.fields.find(f => f.id === v.id)), constant: () => editConstant(S.working.constants.find(f => f.id === v.id)), calc: () => editCalc(S.working.calculations.find(f => f.id === v.id)), collection: v.adhoc ? () => editAdhoc() : () => editCollection(S.working.collections.find(f => f.id === v.id)),
+      tag: () => editTag(S.working.tags.find(f => f.id === v.id)), text: () => editTextVar(S.working.textVars.find(f => f.id === v.id)) }[v.kind];
     return h('div', null, card(h('table', { class: 'tbl' }, rows.map(([k, x]) => h('tr', null, h('td', null, k), h('td', null, x))))),
       edit ? h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: () => { api.close(); edit(); } }, 'Edit')) : null);
   } });
@@ -3297,7 +3704,7 @@ function editCollection(item) {
       const upd = () => { prev.textContent = Engine.renderLines(o.defaultLines, o.format) || '(starts empty)'; };
       const ta = h('textarea', { class: 'inp', rows: 3, placeholder: 'One line per default remark (optional)' });
       ta.value = o.defaultLines.map(l => l.text).join('\n');
-      ta.addEventListener('input', () => { o.defaultLines = Engine.reconcileLines(o.defaultLines, ta.value.split('\n').map(s => s.trim()).filter(Boolean)).map(l => ({ id: l.id, text: l.text, enabled: true })); upd(); });
+      ta.addEventListener('input', () => { o.defaultLines = Engine.reconcileLines(o.defaultLines, ta.value.split('\n').map(s => s.trim()).filter(Boolean)).map(l => ({ id: l.id, text: l.text, enabled: true, tags: _U.arr(l.tags) })); upd(); });
       upd();
       return h('div', null, card(F_text(o, 'label', 'Name', { onChange: v => { if (!keyTouched) { o.key = suggestUnique(v + ' remarks'); kf.setKey(o.key); } } }),
         fieldWrap('Default lines', ta, 'Every new forecast starts with these. Leave empty for a section that starts blank.'),
@@ -3357,15 +3764,11 @@ function editLayout(item) {
         card(F_text(o, 'name', 'Name'), W.report.templates.length > 1 ? F_check(state, 'isDefault', 'Default layout', { help: 'Used unless someone picks another layout on the daily screen.' }) : null),
         h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, 'Layout', h('span', { class: 'sub' }, 'Type the report; insert values where they belong'))), h('div', { class: 'card-b' },
           h('div', { class: 'row', style: { marginBottom: '8px' } },
-            h('button', { type: 'button', class: 'btn sm blue', onclick: async () => { const tok = await pickVariable({ template: true, filter: v => v.kind !== 'collection' }); if (tok) insertAt(tok); } }, 'Insert value'),
-            h('button', { type: 'button', class: 'btn sm', onclick: async () => { const k = await pickVariable({ title: 'Insert remarks', filter: v => v.kind === 'collection' }); if (k) insertAt(`{{${k}}}`); } }, 'Insert remarks'),
+            h('button', { type: 'button', class: 'btn sm blue', onclick: async () => { const tok = await pickVariable({ template: true, filter: v => v.kind !== 'collection' && v.kind !== 'tag' }); if (tok) insertAt(tok); } }, 'Insert value'),
+            h('button', { type: 'button', class: 'btn sm', onclick: async () => { const k = await pickVariable({ title: 'Insert remarks or a tag', filter: v => v.kind === 'collection' || v.kind === 'tag' }); if (k) insertAt(`{{${k}}}`); } }, 'Insert remarks / tag'),
             h('button', { type: 'button', class: 'btn sm', onclick: async () => { const k = await pickVariable({ title: 'Show only if this has a value', filter: v => v.kind !== 'system' }); if (k) insertAt(`{{if ${k}}}`, true); } }, 'Show only if…')),
           ta,
-          h('details', { class: 'more' }, h('summary', null, 'How placeholders work'), h('div', { class: 'small' },
-            h('p', null, h('span', { class: 'mono' }, '{{offtake_total}}'), ' the value · ', h('span', { class: 'mono' }, '{{offtake_total | unit}}'), ' adds “LT” · ', h('span', { class: 'mono' }, '{{offtake_total | in MT | 3dp}}'), ' converts and sets decimals · ', h('span', { class: 'mono' }, 'round'), ' / ', h('span', { class: 'mono' }, 'truncate'), ' override rounding.'),
-            h('p', null, h('span', { class: 'mono' }, '{{rail_remarks}}'), ' all lines of a remark section · ', h('span', { class: 'mono' }, '{{report_date | fmt DD-MMM-YYYY}}'), ' formats the date.'),
-            h('p', null, h('span', { class: 'mono' }, '{{if conveyor_qty}} … {{end}}'), ' shows the part only when it has a value (not zero, not empty). ', h('span', { class: 'mono' }, '{{if not x}}'), ' is the opposite; ', h('span', { class: 'mono' }, '{{if false}}'), ' switches a part off.'),
-            h('p', null, '*text* is bold and _text_ is italic in WhatsApp.'))))),
+          templateHelp())),
         h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, 'Preview', h('span', { class: 'sub' }, 'With today’s numbers'))), h('div', { class: 'card-b' }, probs, prevPre)));
     } });
 }
@@ -3381,7 +3784,7 @@ function pickVariable(opts) {
     api = openSheet({ title: opts.title || 'Choose a value', onClose: () => resolve(result), build: () => {
       const q = h('input', { class: 'inp', type: 'search', placeholder: 'Search', autocomplete: 'off', 'aria-label': 'Search variables' });
       const list = h('div');
-      const groups = [['input', 'Inputs'], ['constant', 'Factors'], ['calc', 'Formulas'], ['system', 'Automatic values'], ['collection', 'Remark sections']];
+      const groups = [['input', 'Inputs'], ['constant', 'Factors'], ['calc', 'Formulas'], ['text', 'Custom variables'], ['system', 'Automatic values'], ['collection', 'Remark sections'], ['tag', 'Tags']];
       const draw = () => {
         const s = q.value.trim().toLowerCase();
         put(list);
@@ -3463,11 +3866,20 @@ function editMapping(item) {
     build: o => {
       const vbtn = h('button', { type: 'button', class: 'btn', style: { width: '100%', justifyContent: 'space-between' } });
       const drawV = () => { const v = S.WC.vars.get(S.WC.resolve(o.key)) || Engine.MAPPING_ONLY_VARS.find(x => x.key === o.key); put(vbtn, h('span', null, o.key ? (v ? v.label : o.key) : 'Choose…'), h('span', { class: 'mono muted' }, o.key)); };
-      vbtn.addEventListener('click', async () => { const k = await pickVariable({ mapping: true, filter: v => v.kind !== 'collection' }); if (k) { o.key = k; drawV(); } });
-      drawV();
+      const modeBox = h('div');
+      const drawMode = () => {
+        const v = S.WC.vars.get(S.WC.resolve(o.key));
+        const isTag = v && v.kind === 'tag';
+        if (isTag && o.valueMode === 'full') o.valueMode = 'display';
+        if (!isTag && o.valueMode === 'count') o.valueMode = 'display';
+        put(modeBox, isTag ? F_select(o, 'valueMode', 'Value written', [['display', 'The tagged lines, as text'], ['count', 'How many lines carry the tag']])
+          : F_select(o, 'valueMode', 'Value written', [['display', 'Rounded, as in the report'], ['full', 'Full precision']]));
+      };
+      vbtn.addEventListener('click', async () => { const k = await pickVariable({ mapping: true, filter: v => v.kind !== 'collection' }); if (k) { o.key = k; drawV(); drawMode(); } });
+      drawV(); drawMode();
       return card(fieldWrap('Value', vbtn), h('div', { class: 'fields' }, F_text(o, 'tab', 'Tab', { placeholder: 'e.g. Latest' }),
         F_text(o, 'cell', 'Cell', { mono: true, placeholder: 'e.g. B18', onChange: (v, el) => { o.cell = v.toUpperCase().replace(/\s/g, ''); if (el.value !== o.cell) el.value = o.cell; } })),
-        moreOptions(F_select(o, 'valueMode', 'Value written', [['display', 'Rounded, as in the report'], ['full', 'Full precision']]), F_check(o, 'enabled', 'Switched on', { defaultOn: true })));
+        modeBox, moreOptions(F_check(o, 'enabled', 'Switched on', { defaultOn: true })));
     },
     onDelete: item ? () => deleteWithCheck({ getList: cfg => cfg.sheets.cellMappings, item, what: `mapping ${item.tab}!${item.cell}` }) : null });
 }
@@ -3489,8 +3901,13 @@ async function testConnection(endpoint, key, out) {
 }
 
 /* ---------- General & backup ---------- */
-const CATEGORIES = [['inputs', 'Inputs', ['compartments', 'fields']], ['factors', 'Factors', ['constants']], ['formulas', 'Formulas & warnings', ['calculations', 'checks']], ['remarks', 'Remark sections', ['collections', 'adhocSections']], ['layout', 'Report layouts', ['report']], ['sheets', 'Google Sheets', ['sheets']], ['units', 'Units', ['units']], ['display', 'Display & defaults', ['preferences']]];
-SettingsPages['general:display'] = () => h('div', null, intro('Defaults used wherever a field or formula does not set its own.'),
+const CATEGORIES = [['inputs', 'Inputs', ['compartments', 'fields']], ['factors', 'Factors', ['constants']], ['formulas', 'Formulas & warnings', ['calculations', 'checks']], ['textvars', 'Custom variables', ['textVars']], ['remarks', 'Remark sections', ['collections', 'adhocSections']], ['tags', 'Tags', ['tags']], ['layout', 'Report layouts', ['report']], ['sheets', 'Google Sheets', ['sheets']], ['units', 'Units', ['units']], ['display', 'Display & defaults', ['preferences']]];
+SettingsPages['general:display'] = () => h('div', null,
+  titledCard('Appearance', 'This phone only — applies at once', h('div', { class: 'segs themepick', role: 'radiogroup', 'aria-label': 'Theme', style: { padding: 0 } },
+    [['', 'Device'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => h('button', { type: 'button', role: 'radio', class: 'seg' + ((S.device.theme || '') === v ? ' on' : ''), 'aria-checked': String((S.device.theme || '') === v), 'data-theme-opt': v || 'device',
+      onclick: () => { S.device.theme = v; saveDevice(); applyTheme(); refreshAll(); } }, l))),
+    h('div', { class: 'hint' }, 'Device follows the phone’s light or dark setting.')),
+  intro('Defaults used wherever a field or formula does not set its own.'),
   inlineForm({ note: 'Display & defaults', get: cfg => cfg.preferences, set: (cfg, v) => { cfg.preferences = v; },
     build: p => {
       const sample = h('div', { class: 'hint' });
@@ -3500,6 +3917,8 @@ SettingsPages['general:display'] = () => h('div', null, intro('Defaults used whe
           F_select(p, 'decimals', 'Decimal places', [0, 1, 2, 3, 4, 5, 6].map(n => [String(n), String(n)]), { parse: Number })),
         F_text(p, 'dateFormat', 'Date format', { mono: true, onChange: upd, help: 'DD, D, MM, M, MMM, YYYY, YY, ddd. Default DD.MM.YYYY.' }), sample,
         F_check(p, 'showResultsOnForecast', 'Show the Results card', { defaultOn: true }),
+        F_select(p, 'stepper', '−/+ buttons on number fields', [['auto', 'On whole-number fields that cannot go below 0 (rakes)'], ['all', 'On every number field'], ['off', 'Off']], { help: 'A field can override this in its own settings.' }),
+        F_check(p, 'lastValues', 'Show the last forecast’s value (↺) beside fields', { defaultOn: true }),
         F_text(p, 'appTitle', 'App title'), F_num(p, 'historySize', 'Recent drafts kept on this phone', { int: true })];
     } }));
 SettingsPages['general:history'] = () => {
@@ -3571,9 +3990,10 @@ async function importFlow(file) {
     if (r) { cfg.meta.basedOn = cfg.meta.configVersion || ''; S.working = cfg; commitWorking('Imported settings'); }
     return;
   }
-  const r = await dialog({ title: 'Replace your settings?', body: [summary, h('p', null, 'Your current settings are replaced. You can undo this from Settings history.')],
-    buttons: [{ label: 'Cancel', value: false }, { label: 'Replace', value: true, cls: 'primary' }] });
+  const r = await dialog({ title: 'Replace your settings?', body: [summary, h('p', null, 'Your current settings are replaced (you can undo this from History). Or keep yours and save this file as a setup to switch to when needed.')],
+    buttons: [{ label: 'Cancel', value: false }, { label: 'Save as a setup', value: 'setup' }, { label: 'Replace', value: true, cls: 'primary' }] });
   if (!r) return;
+  if (r === 'setup') return saveSetupAs(cfg, cfg.meta.name);
   cfg.meta.basedOn = cfg.meta.configVersion || '';
   S.working = cfg; commitWorking('Imported settings');
 }
@@ -3581,7 +4001,9 @@ async function restoreDefaults() {
   if (!S.defaults) return alertDialog('Defaults unavailable', 'settings.json could not be loaded from the server. Connect to the internet and reload.');
   if (S.defaultsInvalid) return alertDialog('Defaults have errors', 'The server’s settings.json has errors and cannot be used: ' + S.defaultsInvalid[0].message);
   if (!(await confirmDialog('Restore the default settings?', 'This phone’s own settings are removed and it follows settings.json from the server from now on. Today’s numbers and remarks are kept. You can undo this from Settings history.', 'Restore defaults', true))) return;
-  pushCfgHistory(S.config, 'Restore defaults');
+  pushCfgHistory(S.config, 'Restore defaults', { hasDef: true, def: Store.get(K.defaultSetup, null) });
+  Store.set(K.defaultSetup, { source: 'server', at: new Date().toISOString() });
+  S.device.setupBase = null; saveDevice();
   Store.del(K.config); Store.del(K.working);
   activateConfig(_U.clone(S.defaults)); S.working = _U.clone(S.defaults); S.WC = Engine.compileConfig(S.working);
   Engine.ensureDraftShape(S.draft, S.config); saveDraftNow(); recompute(); refreshAll(); toast('Default settings restored', { action: { label: 'Undo', fn: undoLast } });
@@ -3592,6 +4014,235 @@ async function resetCategory(cat) {
   if (!(await confirmDialog(`Reset “${c[1]}”?`, 'This part goes back to the default from settings.json. You can undo it afterwards.', 'Reset'))) return;
   for (const k of c[2]) S.working[k] = _U.clone(S.defaults[k]);
   commitWorking(`Reset ${c[1]}`);
+}
+
+
+/* ---------- Template help (layouts and custom variables) ---------- */
+function templateHelp() {
+  const m = t => h('span', { class: 'mono' }, t);
+  return h('details', { class: 'more' }, h('summary', null, 'How placeholders work'), h('div', { class: 'small helpgrid' },
+    h('p', null, m('{{offtake_total}}'), ' the value · ', m('{{offtake_total | unit}}'), ' adds “LT” · ', m('{{offtake_total | in MT | 3dp}}'), ' converts and sets decimals · ', m('round'), ' / ', m('truncate'), ' override rounding.'),
+    h('p', null, m('{{ir_talcher + ir_ib}}'), ' a small calculation, written as in formulas · ', m('{{ir_total_lt + mgr_total_lt | unit}}'), ' takes the unit of the values used.'),
+    h('p', null, m('{{rail_remarks}}'), ' the lines of a section · ', m('{{rly_issue}}'), ' the lines carrying a tag · ', m('| count'), ' how many · ', m('| join ", "'), ' on one line · ', m('| tags'), ' shows tags after each line.'),
+    h('p', null, m('| upper'), ' / ', m('| lower'), ' change case · ', m('| or "n/a"'), ' text to use when empty or not available · ', m('{{report_date | fmt DD-MMM-YYYY}}'), ' formats a date.'),
+    h('p', null, m('{{if x}} … {{else}} … {{end}}'), ' shows a part only when x has a value (not zero, not empty) · ', m('{{if not x}}'), ' the opposite · ', m('{{if ir_talcher > 10[Rake]}}'), ' a condition · ', m('{{if false}}'), ' switches a part off.'),
+    h('p', null, 'Escapes: ', m('\\n'), ' new line · ', m('\\t'), ' tab · ', m('\\\\'), ' a backslash · ', m('\\{'), ' and ', m('\\}'), ' braces (so ', m('\\{\\{x\\}\\}'), ' prints {{x}}).'),
+    h('p', null, '*text* is bold and _text_ is italic in WhatsApp.')));
+}
+
+/* ---------- Tags ---------- */
+const tagChip = (t, extra) => h('span', Object.assign({ class: 'tchip tg-' + (t.color || 'blue') }, extra || {}), t.label || t.key || 'Tag');
+const tagUseCount = id => Object.values(S.draft.lines || {}).concat((S.draft.sections || []).map(x => x.lines)).flat().filter(l => l && _U.arr(l.tags).includes(id)).length;
+SettingsPages['report:tags'] = () => {
+  const W = S.working, tags = W.tags.slice().sort(byOrder);
+  return h('div', null, intro('Tags mark remark lines on the daily screen (the tag icon beside a line). Each tag is a value holding every line that carries it: {{key}} lists them in the report, and Google Sheets receives them too.'),
+    card(tags.length ? h('div', { class: 'list' }, tags.map(t => row({ title: t.label, badges: [h('span', { class: 'tdot tg-' + (t.color || 'blue'), 'aria-hidden': 'true' }), errBadge(t.id)], sub: `{{${t.key}}} · ${tagUseCount(t.id)} line(s) today`, onOpen: () => editTag(t),
+      menu: () => [moveCmd(W.tags, t, -1, t.label), moveCmd(W.tags, t, 1, t.label), { label: 'Delete', danger: true, run: () => deleteTag(t) }] }))) : h('div', { class: 'emptynote' }, 'No tags yet. Add one, e.g. “Rly issue” or “Plant”.'),
+      addBtn('+ Add tag', () => editTag(null))),
+    tags.length ? h('p', { class: 'small muted', style: { margin: '0 2px' } }, 'In a layout or custom variable: ', h('span', { class: 'mono' }, `{{${tags[0].key}}}`), ' the tagged lines · ', h('span', { class: 'mono' }, `{{${tags[0].key} | count}}`), ' how many · ', h('span', { class: 'mono' }, `{{if ${tags[0].key}}} … {{end}}`), ' only when there are some.') : null);
+};
+const deleteTag = t => deleteWithCheck({ getList: cfg => cfg.tags, item: t, what: `tag “${t.label}”`, keys: [{ key: t.key, aliases: t.aliases }] });
+function editTag(item) {
+  let keyTouched = !!item;
+  const used = new Set(S.working.tags.map(t => t.color));
+  editEntity({ title: item ? 'Tag' : 'New tag', getList: cfg => cfg.tags, item, what: o => `tag “${o.label}”`,
+    make: () => ({ id: _U.uid('tag'), key: '', label: '', color: Engine.TAG_COLORS.find(c => !used.has(c)) || 'blue', order: S.working.tags.length + 1, description: '' }),
+    build: (o, api, isNew) => {
+      const kf = keyField(o, isNew, item, () => { keyTouched = true; });
+      const chip = h('div', { style: { margin: '2px 0 10px' } });
+      const drawChip = () => put(chip, tagChip(o));
+      const sw = h('div', { class: 'swatches', role: 'radiogroup', 'aria-label': 'Colour' }, Engine.TAG_COLORS.map(c => h('button', { type: 'button', role: 'radio', class: 'swatch tg-' + c + (o.color === c ? ' on' : ''), 'aria-label': c, 'aria-checked': String(o.color === c), 'data-color': c,
+        onclick: e => { o.color = c; sw.querySelectorAll('.swatch').forEach(b => { const on = b.dataset.color === c; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); }); drawChip(); } })));
+      drawChip();
+      return h('div', null, card(F_text(o, 'label', 'Name', { placeholder: 'e.g. Rly issue', onChange: v => { drawChip(); if (!keyTouched) { o.key = suggestUnique(v); kf.setKey(o.key); } } }),
+        fieldWrap('Colour', sw), chip, moreOptions(F_text(o, 'description', 'Description'), kf.el)),
+        isNew ? null : usedByLine(item.key, item.aliases));
+    },
+    onDelete: item ? () => deleteTag(item) : null });
+}
+
+/* ---------- Custom variables ---------- */
+SettingsPages['calcs:textvars'] = () => {
+  const W = S.working, list = W.textVars.slice().sort(byOrder);
+  let comp = null; try { comp = Engine.computeAll(S.WC, S.draft); } catch (e) { /* shown per item */ }
+  const preview = tv => { const r = comp && comp.values.get(tv.key); if (!r) return ''; if (!r.ok) return '⚠ ' + r.error; const first = String(r.value).split('\n')[0]; return first.length > 60 ? first.slice(0, 60) + '…' : first || '(empty)'; };
+  return h('div', null, intro('Text built from other values — a line used in several layouts, or a value to send to Google Sheets. {{…}} inserts values (with | options and small calculations), \\n starts a new line.'),
+    card(list.length ? h('div', { class: 'list' }, list.map(tv => row({ title: tv.label, off: tv.enabled === false, badges: [offBadge(tv), errBadge(tv.id)], sub: `{{${tv.key}}} → ${preview(tv)}`, onOpen: () => editTextVar(tv),
+      menu: () => [moveCmd(W.textVars, tv, -1, tv.label), moveCmd(W.textVars, tv, 1, tv.label),
+        { label: 'Duplicate', run: () => { const k = _U.uniqueKey(tv.key + '_copy', Engine.allKeys(S.working)); W.textVars.push(Object.assign(_U.clone(tv), { id: _U.uid('tv'), key: k, label: tv.label + ' (copy)', aliases: [], order: tv.order + 0.5 })); _U.renumber(W.textVars); commitWorking(`Duplicated “${tv.label}”`); } },
+        { label: 'Delete', danger: true, run: () => deleteWithCheck({ getList: cfg => cfg.textVars, item: tv, what: `custom variable “${tv.label}”`, keys: [{ key: tv.key, aliases: tv.aliases }] }) }] }))) : h('div', { class: 'emptynote' }, 'No custom variables yet.'),
+      addBtn('+ Add custom variable', () => editTextVar(null))));
+};
+function editTextVar(item) {
+  let keyTouched = !!item;
+  editEntity({ title: item ? 'Custom variable' : 'New custom variable', getList: cfg => cfg.textVars, item, wide: true, what: o => `“${o.label}”`,
+    make: () => ({ id: _U.uid('tv'), key: '', label: '', text: '', description: '', enabled: true, order: S.working.textVars.length + 1, aliases: [] }),
+    build: (o, api, isNew) => {
+      const kf = keyField(o, isNew, item, () => { keyTouched = true; });
+      const ta = h('textarea', { class: 'inp mono', spellcheck: 'false', autocapitalize: 'off', 'aria-label': 'Custom variable text', rows: 4, placeholder: 'e.g. IR {{ir_total_rakes}} rakes / {{ir_total_lt | unit}}', style: { fontSize: '14px', lineHeight: '1.5', resize: 'none', overflow: 'hidden', minHeight: '96px' } });
+      ta.value = o.text;
+      requestAnimationFrame(() => autoGrow(ta));
+      const out = h('pre', { class: 'report', id: 'textVarPreview' }), probs = h('div');
+      const preview = debounce(() => {
+        const T = tempCompile(cfg => upsert(cfg.textVars, o));
+        const mine = T.errors.filter(e => e.id === o.id).map(e => e.message.replace(/^[^:]{1,60}: /, ''));
+        let val = '';
+        if (o.key && Engine.KEY_RE.test(o.key)) { try { const r = Engine.computeAll(T, S.draft).values.get(o.key); val = r ? (r.ok ? r.value : (r.partial || '') ) : ''; if (r && !r.ok && !mine.length) mine.push(r.error); } catch (e) { mine.push(e.message); } }
+        out.textContent = val === '' ? '(empty)' : val;
+        put(probs, mine.length ? h('div', { class: 'banner err' }, h('div', { class: 'bt' }, h('ul', { style: { margin: 0 } }, [...new Set(mine)].slice(0, 8).map(x => h('li', null, x))))) : null);
+      }, 200);
+      ta.addEventListener('input', () => { o.text = ta.value; autoGrow(ta); preview(); });
+      const insertAt = (text, wrap) => {
+        const a = ta.selectionStart == null ? ta.value.length : ta.selectionStart, b = ta.selectionEnd == null ? a : ta.selectionEnd;
+        const sel = ta.value.slice(a, b);
+        const ins = wrap ? `${text}${sel || '…'}{{else}}{{end}}` : text;
+        ta.value = ta.value.slice(0, a) + ins + ta.value.slice(b); o.text = ta.value; autoGrow(ta); ta.focus(); preview();
+      };
+      preview();
+      return h('div', null,
+        card(F_text(o, 'label', 'Name', { placeholder: 'e.g. IR summary line', onChange: v => { if (!keyTouched) { o.key = suggestUnique(v); kf.setKey(o.key); preview(); } } }), kf.el),
+        h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, 'Text', h('span', { class: 'sub' }, 'Fixed words, values in {{ }}, \\n for a new line'))), h('div', { class: 'card-b' },
+          h('div', { class: 'row', style: { marginBottom: '8px' } },
+            h('button', { type: 'button', class: 'btn sm blue', onclick: async () => { const tok = await pickVariable({ template: true, filter: v => v.key !== o.key && v.kind !== 'collection' && v.kind !== 'tag' }); if (tok) insertAt(tok); } }, icon('plus'), 'Value'),
+            h('button', { type: 'button', class: 'btn sm', onclick: async () => { const k = await pickVariable({ title: 'Insert remarks or a tag', filter: v => v.kind === 'collection' || v.kind === 'tag' }); if (k) insertAt(`{{${k}}}`); } }, icon('plus'), 'Remarks / tag'),
+            h('button', { type: 'button', class: 'btn sm', onclick: async () => { const k = await pickVariable({ title: 'Only if this has a value', filter: v => v.kind !== 'system' && v.key !== o.key }); if (k) insertAt(`{{if ${k}}}`, true); } }, 'Only if…'),
+            h('button', { type: 'button', class: 'btn sm', title: 'Insert a line break (\\n)', onclick: () => insertAt('\\n') }, '\\n')),
+          ta, probs, templateHelp())),
+        h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, 'Result', h('span', { class: 'sub' }, 'With today’s numbers'))), h('div', { class: 'card-b' }, out)),
+        card(F_check(o, 'enabled', 'Switched on', { defaultOn: true, help: 'When off, it is empty wherever it is used.' }), moreOptions(F_text(o, 'description', 'Description'))),
+        isNew ? null : usedByLine(item.key, item.aliases));
+    },
+    onDelete: item ? () => deleteWithCheck({ getList: cfg => cfg.textVars, item, what: `custom variable “${item.label}”`, keys: [{ key: item.key, aliases: item.aliases }] }) : null });
+}
+
+/* ---------- Setups: the default and named setups ----------
+   Default = the settings as last saved in ⚙ Settings (or settings.json while the
+   phone follows the server). Customize changes and loaded setups change the screen
+   without changing the default, so Customize › Reset to default can always go back.
+   Named setups are complete copies kept on this phone, loaded in two taps. */
+const SETUP_MAX = 20;
+function canon(x) { return Array.isArray(x) ? x.map(canon) : x && typeof x === 'object' ? Object.keys(x).sort().reduce((o, k) => { o[k] = canon(x[k]); return o; }, {}) : x; }
+function cfgSig(cfg) {
+  if (!cfg) return '';
+  const c = Engine.normalizeConfig(_U.clone(cfg));
+  if (c.meta) { delete c.meta.savedAt; delete c.meta.basedOn; delete c.meta.exportedAt; }
+  return JSON.stringify(canon(c));
+}
+const listSetups = () => Store.get(K.setups, []);
+function defaultInfo() {
+  const d = Store.get(K.defaultSetup, null);
+  if (d && d.source === 'phone' && d.config) { try { return { source: 'phone', config: Engine.migrateConfig(d.config), at: d.at }; } catch (e) { /* fall back */ } }
+  if (d && d.source === 'server') return { source: 'server', config: S.defaults ? _U.clone(S.defaults) : null, at: d.at };
+  return { source: Store.get(K.config, null) ? 'phone' : 'server', config: S.config, implicit: true };
+}
+/** What the screen is using: the default, a named setup, or its own changes. */
+function screenSetup() {
+  const sig = cfgSig(S.config), def = defaultInfo();
+  if (def.implicit || (def.config && cfgSig(def.config) === sig)) return { kind: 'default', label: 'Default' };
+  const named = listSetups().find(x => x.sig === sig);
+  if (named) return { kind: 'setup', label: named.name, id: named.id };
+  const base = S.device.setupBase && listSetups().find(x => x.id === S.device.setupBase);
+  return { kind: 'custom', label: base ? `${base.name} (changed)` : 'Customized' };
+}
+function setupFrom(cfg, name) {
+  const c = _U.clone(cfg);
+  if (c.meta) { delete c.meta.savedAt; delete c.meta.basedOn; }
+  return { id: _U.uid('set'), name, savedAt: new Date().toISOString(), config: c, sig: cfgSig(c) };
+}
+async function saveSetupAs(cfgArg, suggested) {
+  const cfg = cfgArg || (S.editMode ? S.working : S.config);
+  if (Engine.compileConfig(cfg).errors.length) return alertDialog('Fix the problems first', 'A setup can only be saved when its settings have no problems.');
+  const list = listSetups();
+  if (list.length >= SETUP_MAX) return alertDialog('Too many setups', `Up to ${SETUP_MAX} setups can be kept on this phone. Delete one first.`);
+  const name = await promptDialog('Save as a setup', 'Name', suggested || '', { placeholder: 'e.g. Short report', okLabel: 'Save', hint: 'Kept on this phone. Load it any time from Customize › Setups.',
+    validate: v => (!v ? 'Enter a name' : v.length > 60 ? 'Use at most 60 characters' : list.some(x => x.name.toLowerCase() === v.toLowerCase()) ? 'A setup has this name — use its ⋯ › Update instead' : null) });
+  if (name == null) return;
+  const entry = setupFrom(cfg, name);
+  list.unshift(entry);
+  if (!Store.set(K.setups, list)) return alertDialog('Not saved', 'This browser refused to store the setup (storage may be full).');
+  if (!cfgArg) { S.device.setupBase = entry.id; saveDevice(); }
+  refreshAll(); toast(`Setup “${name}” saved`);
+}
+/** Puts a complete configuration on the screen (a setup, or the default). The default itself is not changed. */
+async function applySetup(cfg, note, setupId, followServer) {
+  let next;
+  try { next = Engine.migrateConfig(cfg); } catch (e) { return alertDialog('Cannot load it', e.message); }
+  const C = Engine.compileConfig(next);
+  if (C.errors.length) return alertDialog('This setup has problems', h('ul', null, C.errors.slice(0, 6).map(e => h('li', null, e.message))));
+  if (S.editMode && JSON.stringify(S.working) !== S.editBase && !(await confirmDialog('Replace your changes?', 'The changes made since you tapped Customize are replaced.', 'Replace', true))) return false;
+  ensureWorking();
+  S.working = next;
+  const r = commitWorking(note, { source: 'setup' });
+  if (followServer && r !== 'error') Store.del(K.config);
+  S.device.setupBase = setupId || null; saveDevice();
+  if (r === 'same') toast('Already in use');
+  refreshAll();
+  return true;
+}
+async function resetScreenToDefault() {
+  const d = defaultInfo();
+  if (!d.config) return alertDialog('Default not available', 'settings.json could not be loaded from the server. Connect to the internet and try again.');
+  return applySetup(d.config, 'Reset to default', null, d.source === 'server');
+}
+function makeScreenDefault() {
+  pushCfgHistory(S.config, 'Made the screen the default', { hasDef: true, def: Store.get(K.defaultSetup, null) });
+  Store.set(K.defaultSetup, { source: 'phone', config: _U.clone(S.config), at: new Date().toISOString() });
+  refreshAll(); toast('This is now the default', { action: { label: 'Undo', fn: undoLast } });
+}
+function downloadSetup(x) {
+  const cfg = _U.clone(x.config);
+  cfg.meta = Object.assign({}, cfg.meta, { name: x.name, configVersion: nextVersion(cfg.meta && cfg.meta.configVersion), exportedAt: new Date().toISOString() });
+  download('settings-' + (_U.suggestKey(x.name) || 'setup') + '.json', JSON.stringify(cfg, null, 2) + '\n');
+  toast('Downloaded — rename it settings.json to make it the server default');
+}
+async function setupMenu(x) {
+  const inUse = x.sig === cfgSig(S.config);
+  const v = await actionSheet(x.name, [{ label: 'Load it', value: 'load', hidden: inUse }, { label: 'Update it with the screen as it is now', value: 'update', hidden: inUse && !(S.editMode && JSON.stringify(S.working) !== S.editBase) },
+    { label: 'Rename…', value: 'rename' }, { label: 'Make it the default', value: 'default' }, { label: 'Download as settings.json', value: 'download' }, { label: 'Delete', value: 'delete', danger: true }]);
+  const list = listSetups(), i = list.findIndex(y => y.id === x.id);
+  if (!v || i < 0) return;
+  if (v === 'load') return applySetup(x.config, `Loaded setup “${x.name}”`, x.id);
+  if (v === 'download') return downloadSetup(x);
+  if (v === 'update') {
+    const cfg = S.editMode ? S.working : S.config;
+    if (Engine.compileConfig(cfg).errors.length) return alertDialog('Fix the problems first', 'A setup can only be saved when its settings have no problems.');
+    if (!(await confirmDialog(`Update “${x.name}”?`, 'It is replaced by the screen as it is now.', 'Update'))) return;
+    list[i] = Object.assign(setupFrom(cfg, x.name), { id: x.id });
+  } else if (v === 'rename') {
+    const name = await promptDialog('Rename setup', 'Name', x.name, { okLabel: 'Rename', validate: n => (!n ? 'Enter a name' : list.some(y => y.id !== x.id && y.name.toLowerCase() === n.toLowerCase()) ? 'Another setup has this name' : null) });
+    if (name == null) return;
+    list[i].name = name;
+  } else if (v === 'default') {
+    if (!(await confirmDialog(`Make “${x.name}” the default?`, 'Reset to default will then return to it. The screen itself does not change.', 'Make default'))) return;
+    pushCfgHistory(S.config, `Made “${x.name}” the default`, { hasDef: true, def: Store.get(K.defaultSetup, null) });
+    Store.set(K.defaultSetup, { source: 'phone', config: _U.clone(x.config), at: new Date().toISOString() });
+    refreshAll(); return toast(`“${x.name}” is now the default`, { action: { label: 'Undo', fn: undoLast } });
+  } else if (v === 'delete') {
+    if (!(await confirmDialog(`Delete “${x.name}”?`, 'The setup is removed from this phone. The screen does not change.', 'Delete', true))) return;
+    const [gone] = list.splice(i, 1);
+    Store.set(K.setups, list); refreshAll();
+    return toast('Setup deleted', { action: { label: 'Undo', fn: () => { const l2 = listSetups(); l2.splice(Math.min(i, l2.length), 0, gone); Store.set(K.setups, l2); refreshAll(); } } });
+  }
+  Store.set(K.setups, list); refreshAll();
+}
+function setupsPanel() {
+  const st = screenSetup(), def = defaultInfo(), list = listSetups(), sig = cfgSig(S.config);
+  const pendingEdits = S.editMode && S.editBase && JSON.stringify(S.working) !== S.editBase;
+  return h('div', null,
+    h('section', { class: 'card' }, h('div', { class: 'card-b' },
+      h('div', { class: 'setupnow' }, h('span', { class: 'muted small' }, 'The screen is using'), h('b', { id: 'setupNowLabel' }, st.label), pendingEdits ? h('span', { class: 'hint' }, '+ Customize changes not kept yet (tap Done)') : null),
+      st.kind === 'default' ? null : h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', id: 'resetDefaultBtn', onclick: resetScreenToDefault }, icon('reset'), 'Reset to default'),
+        h('button', { type: 'button', class: 'btn', onclick: makeScreenDefault }, icon('pin'), 'Make this the default')),
+      h('p', { class: 'hint', style: { marginBottom: 0 } }, def.source === 'server' && !def.implicit ? 'Default = settings.json from your GitHub repository.' : 'Default = the settings as last saved in ⚙ Settings' + (def.at ? ` (${fmtTime(def.at)})` : '') + '.'))),
+    h('h3', null, 'Saved setups'),
+    card(list.length ? h('div', { class: 'list', id: 'setupList' }, list.map(x => row({ title: x.name, badges: x.sig === sig ? badge('In use', 'ok') : null, sub: 'Saved ' + fmtTime(x.savedAt), onOpen: () => (x.sig === sig ? setupMenu(x) : applySetup(x.config, `Loaded setup “${x.name}”`, x.id)), menu: () => [{ label: 'More…', run: () => setupMenu(x) }] })))
+      : h('div', { class: 'emptynote' }, 'None yet. Save the screen as it is now under a name — “Short report”, “Month end” — and switch to it in two taps.'),
+      h('button', { type: 'button', class: 'btn primary', id: 'saveSetupBtn', style: { marginTop: '10px' }, onclick: () => saveSetupAs() }, icon('plus'), 'Save the screen as a setup…')));
+}
+SettingsPages['general:setups'] = () => h('div', null, intro('A setup is a complete set of settings — inputs, formulas, report wording and all — kept under a name on this phone. Load one from Customize › Setups.'), setupsPanel());
+function openSetupsSheet() {
+  if (S.setupsApi) return S.setupsApi.refresh();
+  S.setupsApi = openSheet({ title: 'Setups', build: () => setupsPanel(), onClose: () => { S.setupsApi = null; } });
 }
 
 boot();
