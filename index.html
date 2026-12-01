@@ -2479,7 +2479,7 @@ function updateChrome() {
 }
 const Views = {};
 /* ---------- Build number: goes up by one with every build sent out (build.sh stamps it) ---------- */
-const BUILD_NO = '10';
+const BUILD_NO = '11';
 function buildFooter() { return h('footer', { class: 'buildfoot', id: 'buildInfo' }, 'Build ' + BUILD_NO); }
 function renderToday() {
   S.live = [];
@@ -3084,9 +3084,8 @@ async function doCopy(btn, via) {
   if (await copyFormatted(finalReport().trim(), fmt)) {
     buzz(15); flashDone(btn && btn.tagName ? btn : $('#barCopy'), 'copy');
     const reason = autoSyncOn() ? (via === 'share' ? 'share' : 'copy') : null;
-    const need = reason && pushNeeded();
-    toast(`Copied ${COPY_FORMATS[fmt] || ''}` + (need ? ' · saving to Google Sheets…' : reason ? ' · already in Google Sheets' : ' — ready to paste'));
-    if (need) autoPush(reason);
+    toast(`Copied ${COPY_FORMATS[fmt] || ''}` + (reason ? ' · saving to Google Sheets…' : ' — ready to paste'));
+    if (reason) autoPush(reason);
   } else toast('Copy failed — select the text and copy it manually');
 }
 async function doShare() {
@@ -3094,13 +3093,13 @@ async function doShare() {
   const report = finalReport().trim(), text = Engine.Markup.exportText(report, copyFormat() === 'plain' ? 'plain' : 'whatsapp');
   if (navigator.share) {
     const sharing = navigator.share({ text }); // first, while the tap still counts
-    if (autoSyncOn() && pushNeeded()) autoPush('share');
+    if (autoSyncOn()) autoPush('share');
     try { await sharing; } catch (e) { if (e && e.name !== 'AbortError') toast('Sharing failed: ' + e.message); }
     return;
   }
   // This browser has no share sheet (some desktop browsers): offer what it can do.
   const v = await actionSheet('Share the report', [{ label: 'Email', value: 'mail' }, { label: 'Copy to clipboard', value: 'copy' }]);
-  if (v === 'mail' && autoSyncOn() && pushNeeded()) autoPush('share');
+  if (v === 'mail' && autoSyncOn()) autoPush('share');
   if (v === 'mail') location.href = 'mailto:?subject=' + encodeURIComponent('Despatch forecast ' + fmtDate(S.draft.forecastDate)) + '&body=' + encodeURIComponent(Engine.Markup.toPlain(report));
   else if (v === 'copy') doCopy(null, 'share');
 }
@@ -3391,7 +3390,7 @@ function addSaveEntry(push, trigger, state, message) {
   saveDraftNow();
   return entry;
 }
-/** Auto sync: saves without asking when the report is copied or shared. One at a time; resolves true when the sheet has these values. */
+/** Auto sync: saves without asking every time the report is copied or shared — the cells are always rewritten. One at a time. */
 function autoPush(reason) {
   const run = () => doAutoPush(reason).catch(e => { console.error(e); return false; });
   S.pushChain = (S.pushChain || Promise.resolve(true)).then(run, run);
@@ -3400,7 +3399,6 @@ function autoPush(reason) {
 async function doAutoPush(reason) {
   if (!autoSyncOn()) return true;
   for (let i = 0; S.syncing && i < 240; i++) await new Promise(r => setTimeout(r, 250)); // a tapped save is still running
-  if (!pushNeeded()) return true;
   const push = currentPush();
   if (navigator.onLine === false) {
     addSaveEntry(push, reason, 'failed', 'You were offline, so nothing was sent. It is sent again when you are back online — or tap Retry.');
@@ -3422,8 +3420,6 @@ async function saveToSheets() {
   if (navigator.onLine === false) return alertDialog('You are offline', 'Nothing was sent. Connect to the internet and try again — your draft is safe on this device.');
   if (!(await checkErrorsBefore('Save'))) return;
   const push = currentPush();
-  const lp = lastPush();
-  if (lp && lp.hash === push.contentHash && !(await confirmDialog('Nothing has changed', `These values are already in the sheet (saved ${fmtTime(lp.at)}). Write them again?`, 'Save again'))) return;
   if (push.skipped.length && !(await confirmDialog('Some cells will not be written', h('div', null, 'These values have errors, so their cells are left as they are:', h('ul', null, push.skipped.map(x => h('li', null, `${x.tab}!${x.cell} (${x.key}) — ${x.reason}`)))), 'Save anyway'))) return;
   await sendSave(addSaveEntry(push, null), push.payload);
 }
@@ -4247,7 +4243,7 @@ SettingsPages['sheets:setup'] = () => {
         F_text(o, 'endpoint', 'Apps Script Web App URL', { mono: true, placeholder: 'https://script.google.com/macros/s/…/exec', help: 'Apps Script › Deploy › Manage deployments › Web app URL.' }),
         F_text(o, 'spreadsheetUrl', 'Google Sheet link', { mono: true, placeholder: 'https://docs.google.com/spreadsheets/d/…', help: 'Opens the sheet from the “Open” button under the report.' }),
         tabsEditor(o),
-        h('div', { class: 'trigbox', id: 'autoSyncBox' }, F_check(o, 'autoSync', 'Auto sync', { help: 'Also saves whenever the report is copied or shared — copying or sharing means it is final. Values already in the sheet are not sent twice; cells whose value has an error (⚠) are left as they are.' })),
+        h('div', { class: 'trigbox', id: 'autoSyncBox' }, F_check(o, 'autoSync', 'Auto sync', { help: 'Also saves every time the report is copied or shared — copying or sharing means it is final. Each time, the mapped cells are written again; cells whose value has an error (⚠) are left as they are.' })),
         h('button', { type: 'button', class: 'btn', style: { marginTop: '8px' }, onclick: () => testConnection(String(o.endpoint || '').trim(), String(o.accessKey || '').trim(), out, o.tabs) }, 'Test connection'), out,
         moreOptions(F_text(o, 'accessKey', 'Access key (this phone only)', { mono: true, help: 'Only if ACCESS_KEY is set in the script. Kept in this browser only, never in settings.json.' }))] }));
 };
