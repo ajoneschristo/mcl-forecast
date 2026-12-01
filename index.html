@@ -404,7 +404,7 @@ details.more[open] > summary::before{content:"▾ "}
              7 Calculation · 8 Collections · 9 Templates · 10 Drafts ·
              11 Snapshot payloads · 12 Reference tools · 13 Field display
    ===================================================================== */
-const APP_VERSION = '2.6.0';
+const APP_VERSION = '2.7.0';
 const SCHEMA_VERSION = 2;
 const KEY_RE = /^[a-z][a-z0-9_]{0,47}$/;
 const TAB_RE = /^[^\[\]\*\?\/\\:]{1,100}$/;
@@ -902,10 +902,8 @@ const MAPPING_ONLY_VARS = [
   { key: 'saved_at', label: 'Saved at', type: 'text', description: 'Date and time of the save.' }
 ];
 const RESERVED_KEYS = new Set([...Formula.RESERVED, ...SYSTEM_VARS.map(s => s.key), ...MAPPING_ONLY_VARS.map(s => s.key)]);
-const DEFAULT_PREFS = { appTitle: 'MCL Despatch Forecast', rounding: 'truncate', decimals: 2, dateFormat: 'DD.MM.YYYY', historySize: 14, showResultsOnForecast: true, headline: null, stepper: 'auto', copyFormat: 'whatsapp', reopen: 'notice' };
+const DEFAULT_PREFS = { appTitle: 'MCL Despatch Forecast', rounding: 'truncate', decimals: 2, dateFormat: 'DD.MM.YYYY', historySize: 14, showResultsOnForecast: true, headline: null, stepper: 'auto', copyFormat: 'whatsapp' };
 /** Per-field daily-screen options. null = follow the app-wide default. */
-const SHEET_TRIGGERS = { button: true, copy: false, share: false, auto: false, autoDelay: 60, newForecast: false };
-const AUTO_DELAYS = [30, 60, 120, 300];
 const DEFAULT_FIELD_UI = { buttons: null, step: null, half: false, placeholder: '', warnBlank: false };
 const TAG_COLORS = ['blue', 'green', 'amber', 'red', 'purple', 'teal', 'gray'];
 const DEFAULT_LINE_FORMAT = { prefix: '- ', capitalize: true, ensurePeriod: true };
@@ -956,7 +954,7 @@ function normalizeConfig(cfg) {
   cfg.preferences = Object.assign({}, DEFAULT_PREFS, cfg.preferences || {});
   if (!['whatsapp', 'plain', 'rich'].includes(cfg.preferences.copyFormat)) cfg.preferences.copyFormat = 'whatsapp';
   delete cfg.preferences.lastValues;
-  if (!['notice', 'clear', 'clearQuiet', 'ask'].includes(cfg.preferences.reopen)) cfg.preferences.reopen = 'notice';
+  delete cfg.preferences.reopen; // a refresh always starts fresh since 2.7
   cfg.units = cfg.units || { dimensions: [], units: [] };
   cfg.units.dimensions = A(cfg.units.dimensions); cfg.units.units = A(cfg.units.units);
   for (const k of ['compartments', 'fields', 'constants', 'calculations', 'checks', 'collections']) cfg[k] = A(cfg[k]);
@@ -993,11 +991,10 @@ function normalizeConfig(cfg) {
   cfg.sheets.tabs = [...new Set(cfg.sheets.tabs.map(t => String(t == null ? '' : t).trim()).filter(Boolean))];
   if (!cfg.sheets.tabs.length) cfg.sheets.tabs = ['Latest'];
   cfg.sheets.cellMappings.forEach(m => { if (m.enabled === undefined) m.enabled = true; m.valueMode = ['full', 'count'].includes(m.valueMode) ? m.valueMode : 'display'; });
-  // When values are sent: button = show the Save icon; the others send on their own.
-  const tr = Object.assign({}, SHEET_TRIGGERS, cfg.sheets.triggers && typeof cfg.sheets.triggers === 'object' ? cfg.sheets.triggers : {});
-  for (const k of ['button', 'copy', 'share', 'auto', 'newForecast']) tr[k] = !!tr[k];
-  tr.autoDelay = AUTO_DELAYS.includes(Number(tr.autoDelay)) ? Number(tr.autoDelay) : SHEET_TRIGGERS.autoDelay;
-  cfg.sheets.triggers = tr;
+  // Auto sync: save to the sheet whenever the report is copied or shared (2.5–2.6 had separate triggers).
+  if (cfg.sheets.autoSync === undefined) { const t = cfg.sheets.triggers || {}; cfg.sheets.autoSync = !!(t.copy || t.share); }
+  cfg.sheets.autoSync = !!cfg.sheets.autoSync;
+  delete cfg.sheets.triggers;
   return cfg;
 }
 
@@ -1934,7 +1931,7 @@ const Markup = (() => {
   return { parse, toHtml, serialize, toWhatsApp, toPlain, toRichHtml, exportText, esc };
 })();
 
-const Engine = { APP_VERSION, Markup, buildPush, SHEET_TRIGGERS, AUTO_DELAYS, TAG_COLORS, DEFAULT_FIELD_UI, fieldUi, lineItems, linesText, tagNames, SCHEMA_VERSION, KEY_RE, TAB_RE, CELL_RE, Util, Units, Num, Formula, Template, SYSTEM_VARS, MAPPING_ONLY_VARS, RESERVED_KEYS, migrateConfig, normalizeConfig, compileConfig, computeAll, formatValue, sheetValue, parseFieldValue, formatLine, renderLines, renderSections, collectionText, activeTemplate, newDraft, ensureDraftShape, draftHasContent, findReferences, renameKeyEverywhere, allKeys, reconcileLines, headlineKeys, Migrations };
+const Engine = { APP_VERSION, Markup, buildPush, TAG_COLORS, DEFAULT_FIELD_UI, fieldUi, lineItems, linesText, tagNames, SCHEMA_VERSION, KEY_RE, TAB_RE, CELL_RE, Util, Units, Num, Formula, Template, SYSTEM_VARS, MAPPING_ONLY_VARS, RESERVED_KEYS, migrateConfig, normalizeConfig, compileConfig, computeAll, formatValue, sheetValue, parseFieldValue, formatLine, renderLines, renderSections, collectionText, activeTemplate, newDraft, ensureDraftShape, draftHasContent, findReferences, renameKeyEverywhere, allKeys, reconcileLines, headlineKeys, Migrations };
 if (typeof module !== 'undefined' && module.exports) module.exports = Engine;
 
 /* =====================================================================
@@ -2011,7 +2008,7 @@ function iconBtn(name, label, onclick, cls, attrs) {
 const buzz = ms => { try { if (navigator.vibrate) navigator.vibrate(ms || 12); } catch (e) { /* ignore */ } };
 
 /* ---------- Storage (localStorage, failure-tolerant) ---------- */
-const K = { config: 'mclfc.config', working: 'mclfc.working', cfgHistory: 'mclfc.cfgHistory', defaults: 'mclfc.defaultsCache', draft: 'mclfc.draft', history: 'mclfc.history', device: 'mclfc.device', pending: 'mclfc.pending', broken: 'mclfc.brokenConfig', setups: 'mclfc.setups', defaultSetup: 'mclfc.defaultSetup', lastPush: 'mclfc.lastPush' };
+const K = { config: 'mclfc.config', working: 'mclfc.working', cfgHistory: 'mclfc.cfgHistory', defaults: 'mclfc.defaultsCache', draft: 'mclfc.draft', history: 'mclfc.history', device: 'mclfc.device', pending: 'mclfc.pending', broken: 'mclfc.brokenConfig', setups: 'mclfc.setups', defaultSetup: 'mclfc.defaultSetup', lastPush: 'mclfc.lastPush', serverSeen: 'mclfc.serverSeen' };
 const Store = {
   ok: (() => { try { const k = '__mclfc_t'; localStorage.setItem(k, '1'); localStorage.removeItem(k); return true; } catch (e) { return false; } })(),
   get(key, fb) { try { const s = localStorage.getItem(key); return s == null ? fb : JSON.parse(s); } catch (e) { return fb; } },
@@ -2411,8 +2408,7 @@ function activateConfig(cfg) {
   const t = $('#appTitle'); if (t) t.textContent = document.title;
 }
 const saveDraftNow = () => { if (!S.draft) return; S.draft.updatedAt = new Date().toISOString(); Store.set(K.draft, S.draft); };
-/** Saves the draft shortly after a change by the user — and, when chosen, schedules the automatic save to Google Sheets. */
-const saveDraft = (() => { const d = debounce(saveDraftNow, 350); const f = () => { d(); scheduleAuto(); dropReopenNote(); }; f.flush = d.flush; return f; })();
+const saveDraft = debounce(saveDraftNow, 350);
 window.addEventListener('pagehide', () => saveDraft.flush());
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveDraft.flush(); });
 
@@ -2483,7 +2479,7 @@ function updateChrome() {
 }
 const Views = {};
 /* ---------- Build number: goes up by one with every build sent out (build.sh stamps it) ---------- */
-const BUILD_NO = '9';
+const BUILD_NO = '10';
 function buildFooter() { return h('footer', { class: 'buildfoot', id: 'buildInfo' }, 'Build ' + BUILD_NO); }
 function renderToday() {
   S.live = [];
@@ -2508,7 +2504,7 @@ async function boot() {
   renderShell();
   if (!Store.ok) notice('warn', 'This browser is not allowing the app to save data (private mode or storage blocked). Your work will be lost when the page closes.');
   try {
-    const r = await fetch('./settings.json', { cache: 'no-cache' });
+    const r = await fetch('./settings.json?t=' + Date.now(), { cache: 'no-store' }); // always the latest from GitHub, past any cache
     if (!r.ok) throw new Error('HTTP ' + r.status);
     S.defaults = Engine.migrateConfig(await r.json());
     S.defaultsSource = 'server';
@@ -2539,8 +2535,24 @@ async function boot() {
   if (!cfg) return renderFatal();
   if (S.defaultsSource === 'cache') notice('warn', `settings.json could not be loaded (${S.defaultsError}). Using the copy saved on this device.`);
   if (S.defaultsInvalid && rawLocal) notice('warn', `The server's settings.json has ${S.defaultsInvalid.length} problem(s); this device's saved configuration is being used.`);
-  if (rawLocal && cfg && S.defaults && S.defaults.meta.configVersion && cfg.meta.basedOn && cfg.meta.basedOn !== S.defaults.meta.configVersion)
-    notice('info', `The server’s settings.json is version ${S.defaults.meta.configVersion}, but this phone uses its own saved settings (based on ${cfg.meta.basedOn}). To switch to the server version: Settings › General › Backup › Restore defaults.`, [{ label: 'Open', fn: () => openSettingsSheet('general:backup') }]);
+  /* Follow GitHub: when settings.json has changed since this device last loaded it, switch to it.
+     This device's own changes go to Settings history (undo there). Unchanged settings.json → this device's changes stay. */
+  if (S.defaults && S.defaultsSource === 'server' && !S.defaultsInvalid) {
+    const sig = cfgSig(S.defaults), seen = Store.get(K.serverSeen, null);
+    if (cfg && Store.get(K.config, null)) {
+      const changed = seen ? seen !== sig : !!(cfg.meta.basedOn && S.defaults.meta.configVersion && cfg.meta.basedOn !== S.defaults.meta.configVersion);
+      if (changed) {
+        const differs = cfgSig(cfg) !== sig;
+        if (differs) pushCfgHistory(cfg, 'Replaced by settings.json from GitHub', { hasDef: true, def: Store.get(K.defaultSetup, null) });
+        Store.del(K.config); Store.del(K.working);
+        Store.set(K.defaultSetup, { source: 'server', at: new Date().toISOString() });
+        if (S.device.setupBase) { S.device.setupBase = null; saveDevice(); }
+        cfg = _U.clone(S.defaults);
+        if (differs) notice('info', `Settings updated from GitHub${S.defaults.meta.configVersion ? ' (' + S.defaults.meta.configVersion + ')' : ''}. This device’s earlier settings are in Settings › General › History.`);
+      }
+    }
+    Store.set(K.serverSeen, sig);
+  }
   activateConfig(cfg);
   const w = Store.get(K.working, null);
   if (w) { try { S.working = Engine.migrateConfig(w); S.WC = Engine.compileConfig(S.working); } catch (e) { Store.del(K.working); } }
@@ -2638,14 +2650,6 @@ function dailyView() {
       h('b', null, 'This draft is from an earlier day. '), `It was started on ${fmtDate(created)}. Start a new forecast so earlier values are not reused by mistake.`,
       h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn sm primary', onclick: newForecastDialog }, 'Start new forecast'),
         h('button', { type: 'button', class: 'btn sm', onclick: () => { S.draft.staleOk = today; saveDraft(); renderToday(); } }, 'Keep working on it')))));
-  const stale = created < today && S.draft.staleOk !== today && Engine.draftHasContent(S.draft, cfg);
-  if (S.freshUndo) left.appendChild(h('div', { class: 'banner info', id: 'reopenNote' }, h('div', { class: 'bt' },
-    h('b', null, 'Started fresh. '), `The values entered ${S.freshUndo.when} are under Recent drafts.`,
-    h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn sm', id: 'undoFresh', onclick: undoFresh }, 'Undo')))));
-  else if (S.reopenNote && !stale && Engine.draftHasContent(S.draft, cfg)) left.appendChild(h('div', { class: 'banner info', id: 'reopenNote' }, h('div', { class: 'bt' },
-    h('b', null, 'Continuing your draft. '), `${filledText(S.draft)} entered ${whenText(S.draft.updatedAt || S.draft.createdAt)} ${filledCount(S.draft) === 1 ? 'is' : 'are'} still here.`,
-    h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn sm', id: 'startFresh', onclick: () => startFresh() }, 'Start fresh'),
-      h('button', { type: 'button', class: 'btn sm', onclick: () => { S.reopenNote = false; dropReopenNote(); } }, 'OK')))));
   const savedNote = h('div', { class: 'hint' });
   const dateInp = dateBox({ id: 'forecastDate', value: S.draft.forecastDate }, v => { if (_U.isISODate(v)) { S.draft.forecastDate = v; saveDraft(); recompute(); } });
   left.appendChild(h('section', { class: 'card datecard' }, h('div', { class: 'card-b' },
@@ -2956,55 +2960,19 @@ async function addSection() {
   const ta = document.querySelector(`[data-sec="${sec.id}"] textarea`); if (ta) ta.focus();
 }
 
-/* ---------- Reopening the page with values in it (Settings › General › Display › “When the page is reopened”) ---------- */
-const filledCount = d => Object.entries(d.values || {}).filter(([id, v]) => { const f = S.config.fields.find(x => x.id === id); return f && f.enabled !== false && String(v) !== String(f.defaultValue == null ? '' : f.defaultValue); }).length;
-const filledText = d => { const n = filledCount(d); return n ? `The ${n} value${n === 1 ? '' : 's'}` : 'The remarks'; };
-function whenText(iso) {
-  const d = new Date(iso); if (isNaN(d)) return 'earlier';
-  const t = _U.pad2(d.getHours()) + ':' + _U.pad2(d.getMinutes());
-  return _U.todayISO(d) === _U.todayISO() ? 'at ' + t : 'on ' + fmtTime(iso);
-}
-/** 'restored' when the phone reloaded the page by itself (e.g. Chrome after switching apps); 'opened' for a refresh or a fresh open. */
+/* ---------- A refresh starts fresh ----------
+   Refreshing or opening the page again gives a blank forecast; the values entered before go to Recent drafts.
+   When the phone reloads the page by itself (e.g. Chrome after switching to WhatsApp) the values stay. */
 function reopenKind() {
   if (document.wasDiscarded) return 'restored';
   const n = performance.getEntriesByType ? performance.getEntriesByType('navigation')[0] : null;
   return n && n.type === 'back_forward' ? 'restored' : 'opened';
 }
-async function afterReopen() {
+function afterReopen() {
   if (!Engine.draftHasContent(S.draft, S.config) || reopenKind() === 'restored') return;
-  const mode = S.config.preferences.reopen || 'notice';
-  if (mode === 'clear' || mode === 'clearQuiet') return startFresh({ quiet: mode === 'clearQuiet' });
-  if (mode === 'ask') {
-    const v = await dialog({ title: 'Continue this forecast?', body: `${filledText(S.draft)} entered ${whenText(S.draft.updatedAt || S.draft.createdAt)} (forecast for ${_U.formatDate(S.draft.forecastDate, 'DD-MMM-YYYY')}) ${filledCount(S.draft) === 1 ? 'is' : 'are'} still here.`,
-      buttons: [{ label: 'Start fresh', value: 'fresh' }, { label: 'Continue', value: 'keep', cls: 'primary' }] });
-    if (v === 'fresh') startFresh();
-    return;
-  }
-  S.reopenNote = true; renderToday();
-}
-/** Puts the current values away in Recent drafts and starts a blank forecast — with an Undo notice unless quiet. */
-function startFresh(opts) {
   const old = S.draft, today = _U.todayISO();
-  const when = whenText(old.updatedAt || old.createdAt);
-  S.reopenNote = false;
   startNewDraft(old.forecastDate && old.forecastDate >= today ? { forecastDate: old.forecastDate } : undefined);
-  S.freshUndo = opts && opts.quiet ? null : { id: old.id, when };
-  renderToday();
-}
-function undoFresh() {
-  const u = S.freshUndo; S.freshUndo = null;
-  const hist = Store.get(K.history, []), d = u && hist.find(x => x.id === u.id);
-  if (!d) { renderToday(); return toast('That draft is no longer in Recent drafts'); }
-  Store.set(K.history, hist.filter(x => x.id !== u.id));
-  archiveDraft(S.draft); // only kept if something was entered since
-  S.draft = d; delete S.draft.archivedAt;
-  Engine.ensureDraftShape(S.draft, S.config); saveDraftNow(); recompute(); renderToday(); toast('Values brought back');
-}
-/** The notice goes once the user starts working. */
-function dropReopenNote() {
-  if (!S.reopenNote && !S.freshUndo) return;
-  S.reopenNote = false; S.freshUndo = null;
-  const n = $('#reopenNote'); if (n) n.remove();
+  S.freshFrom = old.id;
 }
 
 /* ---------- New forecast & recent drafts ---------- */
@@ -3016,7 +2984,6 @@ async function newForecastDialog() {
       fieldWrap('Forecast date', dateInp), F_check(o, 'carry', 'Keep the current remarks', { help: 'Copies today’s remark lines into the new forecast.' })],
     buttons: [{ label: 'Cancel', value: false }, { label: 'Start new', value: true, cls: 'primary', check: () => _U.isISODate(o.date) }] });
   if (!ok) return;
-  if (!(await saveBeforeLeavingDraft())) return;
   startNewDraft({ forecastDate: o.date, carryRemarksFrom: o.carry ? S.draft : null });
   window.scrollTo(0, 0);
   toast('New forecast started');
@@ -3037,7 +3004,6 @@ function recentDraftsSheet() {
         h('div', { class: 'main' }, h('b', null, 'Forecast for ' + fmtDate(d.forecastDate)), h('span', { class: 'sub' }, draftSummary(d)), h('span', { class: 'sub' }, `Last edited ${fmtTime(d.updatedAt)}${(d.snapshots || []).some(s => s.state === 'confirmed') ? ' · saved to Sheets' : ''}`)),
         h('div', { class: 'tools' }, h('button', { type: 'button', class: 'btn sm', onclick: async () => {
           if (!(await confirmDialog('Restore this draft?', `The current draft (for ${fmtDate(S.draft.forecastDate)}) will be moved to Recent drafts.`, 'Restore'))) return;
-          if (!(await saveBeforeLeavingDraft(true))) return;
           saveDraft.flush();
           Store.set(K.history, Store.get(K.history, []).filter(x => x.id !== d.id));
           archiveDraft(S.draft);
@@ -3098,10 +3064,9 @@ function drawSheets(box) {
   const sh = S.config.sheets;
   if (!sh.enabled) { put(box); return; }
   const saves = S.draft.snapshots || [];
-  const last = saves[0], st = sheetState(), tr = sh.triggers;
+  const last = saves[0], st = sheetState();
   const n = sh.cellMappings.filter(m => m.enabled !== false).length, tabs = [...new Set(sh.cellMappings.filter(m => m.enabled !== false).map(m => m.tab))];
-  const when = [tr.copy && 'copy', tr.share && 'share', tr.auto && 'a while after changes', tr.newForecast && 'before a new forecast'].filter(Boolean);
-  const how = when.length ? `Saves automatically on ${when.join(', ').replace(/^copy, share/, 'copy or share')}${tr.button ? ', or tap ☁' : ''}.` : tr.button ? 'Tap ☁ to save.' : 'No saving is switched on (Settings › Sheets › Setup).';
+  const how = sh.autoSync ? 'Auto sync: saves when you copy or share the report, or tap ☁.' : 'Tap ☁ to save. (Auto sync is off — Settings › Sheets › Setup.)';
   put(box, h('div', { id: 'sheetsBox', style: { borderTop: '1px solid var(--line)', marginTop: '14px', paddingTop: '12px' } },
     h('div', { class: 'row nowrap' }, h('div', { class: 'grow sheetstate', 'data-st': st.cls }, h('span', { class: 'sdot' }), h('span', null, st.text)),
       sh.spreadsheetUrl ? h('a', { class: 'btn sm', href: sh.spreadsheetUrl, target: '_blank', rel: 'noopener' }, 'Open sheet') : null),
@@ -3118,7 +3083,7 @@ async function doCopy(btn, via) {
   const fmt = copyFormat();
   if (await copyFormatted(finalReport().trim(), fmt)) {
     buzz(15); flashDone(btn && btn.tagName ? btn : $('#barCopy'), 'copy');
-    const reason = via === 'share' && trig('share') ? 'share' : trig('copy') ? 'copy' : null;
+    const reason = autoSyncOn() ? (via === 'share' ? 'share' : 'copy') : null;
     const need = reason && pushNeeded();
     toast(`Copied ${COPY_FORMATS[fmt] || ''}` + (need ? ' · saving to Google Sheets…' : reason ? ' · already in Google Sheets' : ' — ready to paste'));
     if (need) autoPush(reason);
@@ -3129,13 +3094,13 @@ async function doShare() {
   const report = finalReport().trim(), text = Engine.Markup.exportText(report, copyFormat() === 'plain' ? 'plain' : 'whatsapp');
   if (navigator.share) {
     const sharing = navigator.share({ text }); // first, while the tap still counts
-    if (trig('share') && pushNeeded()) autoPush('share');
+    if (autoSyncOn() && pushNeeded()) autoPush('share');
     try { await sharing; } catch (e) { if (e && e.name !== 'AbortError') toast('Sharing failed: ' + e.message); }
     return;
   }
   // This browser has no share sheet (some desktop browsers): offer what it can do.
   const v = await actionSheet('Share the report', [{ label: 'Email', value: 'mail' }, { label: 'Copy to clipboard', value: 'copy' }]);
-  if (v === 'mail' && trig('share') && pushNeeded()) autoPush('share');
+  if (v === 'mail' && autoSyncOn() && pushNeeded()) autoPush('share');
   if (v === 'mail') location.href = 'mailto:?subject=' + encodeURIComponent('Despatch forecast ' + fmtDate(S.draft.forecastDate)) + '&body=' + encodeURIComponent(Engine.Markup.toPlain(report));
   else if (v === 'copy') doCopy(null, 'share');
 }
@@ -3381,7 +3346,7 @@ const Sync = {
   }
 };
 const saveId = s => s.requestId || s.reportId;
-const TRIGGER_NOTE = { copy: 'on copy', share: 'on share', auto: 'automatic', newForecast: 'before a new forecast' };
+const TRIGGER_NOTE = { copy: 'on copy', share: 'on share' };
 function saveRow(s) {
   const map = { confirmed: ['ok', 'Saved'], unconfirmed: ['warn', 'Not confirmed'], failed: ['err', 'Failed'], sending: ['blue', 'Sending…'] };
   const [cls, label] = map[s.state] || ['', s.state];
@@ -3392,10 +3357,10 @@ function saveRow(s) {
       canRetry ? h('button', { type: 'button', class: 'btn sm', disabled: S.syncing, onclick: () => sendSave(s, Sync.pending.get(saveId(s))) }, 'Retry') : null));
 }
 
-/* ---------- When to save: the ☁ icon and the automatic moments (Settings › Sheets › Setup) ---------- */
+/* ---------- Saving: the ☁ icon, and Auto sync on copy / share (Settings › Sheets › Setup) ---------- */
 const sheetsReady = () => { const sh = S.config.sheets; return !!(sh.enabled && Sync.endpoint() && sh.cellMappings.some(m => m.enabled !== false)); };
-const trig = k => sheetsReady() && !!(S.config.sheets.triggers || {})[k];
-const saveIconOn = () => !!(S.config.sheets.enabled && (S.config.sheets.triggers || {}).button);
+const autoSyncOn = () => sheetsReady() && !!S.config.sheets.autoSync;
+const saveIconOn = () => !!S.config.sheets.enabled;
 const currentPush = () => Engine.buildPush(S.C, S.draft, S.comp, finalReport());
 /** What this phone last saw confirmed in the sheet (across drafts: the cells are the same ones every day). */
 const lastPush = () => Store.get(K.lastPush, null);
@@ -3416,8 +3381,7 @@ function sheetState() {
 }
 function syncIcon(id, cls) {
   const st = sheetState();
-  const b = iconBtn('cloud', 'Save to Google Sheets — ' + st.text, saveToSheets, cls + ' sync', { id, 'data-st': st.cls, disabled: S.syncing });
-  return b;
+  return iconBtn('cloud', 'Save to Google Sheets — ' + st.text, saveToSheets, cls + ' sync', { id, 'data-st': st.cls, disabled: S.syncing });
 }
 function addSaveEntry(push, trigger, state, message) {
   const entry = { requestId: push.requestId, savedAt: push.savedAt, hash: push.contentHash, state: state || 'sending', message: message || '', trigger: trigger || null };
@@ -3427,45 +3391,27 @@ function addSaveEntry(push, trigger, state, message) {
   saveDraftNow();
   return entry;
 }
-/** Saves without asking, for the automatic moments. Runs one at a time; resolves true when the sheet has these values. */
+/** Auto sync: saves without asking when the report is copied or shared. One at a time; resolves true when the sheet has these values. */
 function autoPush(reason) {
   const run = () => doAutoPush(reason).catch(e => { console.error(e); return false; });
   S.pushChain = (S.pushChain || Promise.resolve(true)).then(run, run);
   return S.pushChain;
 }
 async function doAutoPush(reason) {
-  if (!trig(reason)) return true;
-  if (S.editMode && reason === 'auto') { scheduleAuto(); return true; }
+  if (!autoSyncOn()) return true;
   for (let i = 0; S.syncing && i < 240; i++) await new Promise(r => setTimeout(r, 250)); // a tapped save is still running
-  if (reason === 'auto' && !Engine.draftHasContent(S.draft, S.config)) return true;
   if (!pushNeeded()) return true;
   const push = currentPush();
   if (navigator.onLine === false) {
     addSaveEntry(push, reason, 'failed', 'You were offline, so nothing was sent. It is sent again when you are back online — or tap Retry.');
     S.retryOnline = reason; runLive();
-    if (reason !== 'auto') toast('Not saved to Google Sheets — you are offline');
+    toast('Not saved to Google Sheets — you are offline');
     return false;
   }
   const entry = addSaveEntry(push, reason);
-  await sendSave(entry, push.payload, { quiet: reason === 'auto' });
+  await sendSave(entry, push.payload);
   return entry.state === 'confirmed';
 }
-let autoTimer = null, autoFor = null;
-/** Called on every change to the draft: (re)starts the wait before an automatic save. */
-function scheduleAuto() {
-  if (!S.config || !trig('auto')) return;
-  clearTimeout(autoTimer); autoFor = S.draft && S.draft.id;
-  autoTimer = setTimeout(() => { autoTimer = null; if (S.draft && S.draft.id === autoFor) autoPush('auto'); }, Math.max(0.2, Number(S.config.sheets.triggers.autoDelay) || 60) * 1000);
-}
-/** Before this draft is put away: send a pending automatic save, and save it if “before a new forecast” is on. */
-async function saveBeforeLeavingDraft(restoring) {
-  if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; await autoPush('auto'); }
-  if (restoring || !trig('newForecast') || !Engine.draftHasContent(S.draft, S.config) || !pushNeeded()) return true;
-  toast('Saving this forecast to Google Sheets first…');
-  if (await autoPush('newForecast')) return true;
-  return confirmDialog('Not saved to Google Sheets', 'This forecast could not be saved. It stays under Recent drafts, where you can retry it. Start the new forecast anyway?', 'Start anyway');
-}
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && autoTimer) { clearTimeout(autoTimer); autoTimer = null; autoPush('auto'); } });
 window.addEventListener('online', () => { const r = S.retryOnline; S.retryOnline = null; if (r && S.config) autoPush(r); });
 
 async function saveToSheets() {
@@ -4294,34 +4240,17 @@ function templateTokenDialog(v) {
 /* ---------- Google Sheets ---------- */
 SettingsPages['sheets:setup'] = () => {
   const out = h('div');
-  return h('div', null, intro('Saving writes the values you chose in Cell mappings into these tabs — when you tap the ☁ Save icon, or at the moments you pick under “When to save”. Saving again overwrites the same cells.'),
+  return h('div', null, intro('Saving writes the values you chose in Cell mappings into these tabs — when you tap the ☁ icon beside Copy and Share, or by itself with Auto sync. Saving again overwrites the same cells.'),
     inlineForm({ note: 'Google Sheets setup', get: cfg => cfg.sheets, set: (cfg, v) => { cfg.sheets = v; },
       prepare: o => { o.accessKey = S.device.accessKey || ''; }, finish: o => { S.device.accessKey = String(o.accessKey || '').trim(); saveDevice(); delete o.accessKey; },
       build: o => [F_check(o, 'enabled', 'Save to Google Sheets'),
         F_text(o, 'endpoint', 'Apps Script Web App URL', { mono: true, placeholder: 'https://script.google.com/macros/s/…/exec', help: 'Apps Script › Deploy › Manage deployments › Web app URL.' }),
         F_text(o, 'spreadsheetUrl', 'Google Sheet link', { mono: true, placeholder: 'https://docs.google.com/spreadsheets/d/…', help: 'Opens the sheet from the “Open” button under the report.' }),
-        tabsEditor(o), triggersEditor(o),
+        tabsEditor(o),
+        h('div', { class: 'trigbox', id: 'autoSyncBox' }, F_check(o, 'autoSync', 'Auto sync', { help: 'Also saves whenever the report is copied or shared — copying or sharing means it is final. Values already in the sheet are not sent twice; cells whose value has an error (⚠) are left as they are.' })),
         h('button', { type: 'button', class: 'btn', style: { marginTop: '8px' }, onclick: () => testConnection(String(o.endpoint || '').trim(), String(o.accessKey || '').trim(), out, o.tabs) }, 'Test connection'), out,
         moreOptions(F_text(o, 'accessKey', 'Access key (this phone only)', { mono: true, help: 'Only if ACCESS_KEY is set in the script. Kept in this browser only, never in settings.json.' }))] }));
 };
-/** When values go to the sheet: the ☁ Save icon and/or automatic moments. Saved with the Setup form. */
-function triggersEditor(o) {
-  const t = o.triggers;
-  const delay = h('div', { class: 'trigdelay' }), warn = h('div');
-  const upd = () => {
-    put(delay, t.auto ? F_select(t, 'autoDelay', 'Wait after the last change', Engine.AUTO_DELAYS.map(n => [String(n), n < 60 ? `${n} seconds` : n === 60 ? '1 minute' : `${n / 60} minutes`]), { parse: Number }) : null);
-    put(warn, ['button', 'copy', 'share', 'auto', 'newForecast'].some(k => t[k]) ? null : h('div', { class: 'status warn' }, 'Nothing will be saved — turn on at least one.'));
-  };
-  const chk = (k, label, help) => { const el = F_check(t, k, label, { help, onChange: upd }); el.dataset.trigger = k; return el; };
-  upd();
-  return h('div', { class: 'trigbox', id: 'triggerList' }, h('div', { class: 'lbl' }, 'When to save'),
-    chk('button', 'Save button (☁ icon)', 'Beside Copy and Share — on the report and in the bottom bar. Saves when you tap it.'),
-    chk('copy', 'When the report is copied', 'Copying means the report is final, so its values go to the sheet as well.'),
-    chk('share', 'When the report is shared', 'Saving starts as the share sheet opens.'),
-    chk('auto', 'Automatically after changes', 'Saves once you stop changing things for a while.'), delay,
-    chk('newForecast', 'Before starting a new forecast', 'Saves the current forecast first, so the sheet keeps its final values.'),
-    warn, h('div', { class: 'hint' }, 'Values already in the sheet are not sent again. Automatic saves leave cells whose value has an error (⚠) as they are.'));
-}
 /** The tab names, edited inside the Setup form (saved with its Save button). Renaming moves the tab’s cell mappings. */
 function tabsEditor(o) {
   const box = h('div', { class: 'field' });
@@ -4476,8 +4405,6 @@ SettingsPages['general:display'] = () => h('div', null,
         F_text(p, 'dateFormat', 'Date format', { mono: true, onChange: upd, help: 'DD, D, MM, M, MMM, YYYY, YY, ddd. Default DD.MM.YYYY.' }), sample,
         F_check(p, 'showResultsOnForecast', 'Show the Results card', { defaultOn: true }),
         F_select(p, 'stepper', '−/+ buttons on number fields', [['auto', 'On whole-number fields that cannot go below 0 (rakes)'], ['all', 'On every number field'], ['off', 'Off']], { help: 'A field can override this in its own settings.' }),
-        F_select(p, 'reopen', 'When the page is reopened with values in it', [['notice', 'Keep them, and say so (with a Start fresh button)'], ['clear', 'Start fresh (earlier values go to Recent drafts, with Undo)'], ['clearQuiet', 'Start fresh, no notice (earlier values still go to Recent drafts)'], ['ask', 'Ask whether to continue or start fresh']],
-          { help: 'Applies when you refresh or open the page again. If the phone reloads the page by itself — for example after you switch to WhatsApp — your values are always kept, as far as the browser can tell.' }),
         F_text(p, 'appTitle', 'App title'), F_num(p, 'historySize', 'Recent drafts kept on this phone', { int: true })];
     } }));
 SettingsPages['general:history'] = () => {
@@ -4494,7 +4421,7 @@ SettingsPages['general:backup'] = () => {
   const fileInp = h('input', { type: 'file', accept: '.json,application/json', class: 'hidden', onchange: e => { const f = e.target.files[0]; e.target.value = ''; if (f) importFlow(f); } });
   const rc = { cat: 'inputs' };
   const broken = Store.get(K.broken, null);
-  return h('div', null, intro('Saved settings live only on this phone. To make them the default for every phone, download settings.json and upload it to your GitHub repository, replacing the old file.'),
+  return h('div', null, intro('Every device follows settings.json on GitHub: when that file changes, each device switches to it the next time the page loads. Changes made here stay on this device only until then — to give them to every device, download settings.json and upload it to your GitHub repository in place of the old file.'),
     card(h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn primary', onclick: () => exportConfig(false) }, 'Download settings.json'), h('button', { type: 'button', class: 'btn', onclick: () => exportConfig(true) }, icon('copy'), 'Copy JSON'), h('button', { type: 'button', class: 'btn', onclick: () => fileInp.click() }, 'Import…')), fileInp),
     card(h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn danger', onclick: restoreDefaults }, icon('reset'), 'Restore defaults from settings.json')),
       moreOptions(F_select(rc, 'cat', 'Reset only one part to the default', CATEGORIES.map(([id, l]) => [id, l])), h('button', { type: 'button', class: 'btn', onclick: () => resetCategory(rc.cat) }, 'Reset this part'))),
